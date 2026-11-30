@@ -2,37 +2,39 @@
 
 Show live values from a JSON data file in your Obsidian notes, calculate with them, edit them in place, and check that nothing is broken.
 
-Made for documents that describe data owned by something else: a game design document next to the balance file the game reads, a spec next to its config, a price list next to its data. The numbers live in one file. The document shows them, explains them, and never goes stale.
+Made for documents that describe data owned by something else: a product spec next to the config file the app reads, a design document next to the data a game or simulation loads, a price list next to its source. The numbers live in one file. The document shows them, explains them, and never goes stale.
 
 ```markdown
 ---
-data: data/balance.json
+data: data/values.json
 ---
-Each turn the player rolls {{dice.count}} dice with {{dice.sides}} sides.
-The average roll is {{round(dice.count * (dice.sides + 1) / 2)}}.
+Each account can have up to {{limits.max_users}} users and {{limits.storage_gb}} GB of storage.
+With the launch discount, the base plan costs {{round(pricing.base_price * (1 - pricing.discount))}} a month.
 ```
 
 In Reading view and Live Preview this shows as:
 
-> Each turn the player rolls <u>2</u> dice with <u>6</u> sides.
-> The average roll is <u>7</u>.
+> Each account can have up to <u>10</u> users and <u>50</u> GB of storage.
+> With the launch discount, the base plan costs <u>17</u> a month.
 
-Change `data/balance.json` and every number in the note updates.
+Change `data/values.json` and every number in the note updates.
 
 ## Getting started
 
-1. Put a JSON file in your vault, for example `data/balance.json`:
+1. Put a JSON file in your vault, for example `data/values.json`:
    ```json
    {
-     "dice": { "count": 2, "sides": 6 },
-     "items": [
-       { "name": "Apple", "cost": 1, "rarity": "common" },
-       { "name": "Golden Fang", "cost": 7, "rarity": "rare" }
+     "pricing": { "base_price": 20, "discount": 0.15 },
+     "limits": { "max_users": 10, "storage_gb": 50 },
+     "plans": [
+       { "name": "Starter", "price": 9, "tier": "basic" },
+       { "name": "Team", "price": 29, "tier": "pro" },
+       { "name": "Business", "price": 79, "tier": "pro" }
      ]
    }
    ```
-2. Name it at the top of a note, in the frontmatter: `data: data/balance.json` (a path from the vault root). You can also set a default data file in the plugin's settings.
-3. Write `{{dice.count}}` anywhere in the note.
+2. Name it at the top of a note, in the frontmatter: `data: data/values.json` (a path from the vault root). You can also set a default data file in the plugin's settings.
+3. Write `{{limits.max_users}}` anywhere in the note.
 
 ## Values and formulas
 
@@ -40,16 +42,16 @@ Anything between `{{` and `}}` is a formula. The data file's top-level keys are 
 
 | You write | You see |
 |---|---|
-| `{{dice.count}}` | `2` |
-| `{{items.0.name}}` or `{{items[0].name}}` | `Apple` |
-| `{{items.length}}` | `2` |
-| `{{dice.count * dice.sides}}` | `12` |
-| `{{pct(0.25)}}` | `25%` |
-| `{{sum(items, "cost")}}` | `8` |
-| `{{items.filter(i => i.rarity === "common").length}}` | `1` |
-| `{{dice.count > 1 ? "dice" : "die"}}` | `dice` |
+| `{{limits.max_users}}` | `10` |
+| `{{plans.0.name}}` or `{{plans[0].name}}` | `Starter` |
+| `{{plans.length}}` | `3` |
+| `{{limits.storage_gb / limits.max_users}}` | `5` |
+| `{{pct(pricing.discount)}}` | `15%` |
+| `{{sum(plans, "price")}}` | `117` |
+| `{{plans.filter(p => p.tier === "pro").length}}` | `2` |
+| `{{limits.max_users > 1 ? "users" : "user"}}` | `users` |
 
-Formulas use JavaScript-style syntax: numbers, `"text"`, `true`/`false`, `+ - * / % **`, comparisons (`=== !== < > <= >=`), `&& || ?? !`, `a ? b : c`, `[lists]` and arrow functions like `i => i.cost > 3`.
+Formulas use JavaScript-style syntax: numbers, `"text"`, `true`/`false`, `+ - * / % **`, comparisons (`=== !== < > <= >=`), `&& || ?? !`, `a ? b : c`, `[lists]` and arrow functions like `p => p.price > 20`.
 
 **Built-in functions**
 
@@ -57,10 +59,10 @@ Formulas use JavaScript-style syntax: numbers, `"text"`, `true`/`false`, `+ - * 
 |---|---|
 | `round(x, digits = 2)` | Rounds to a number of decimal places |
 | `pct(x, digits = 1)` | `0.256` → `25.6%` |
-| `sum(list, field)` | Adds up a field (or a function: `sum(items, i => i.cost * 2)`) |
+| `sum(list, field)` | Adds up a field (or a function: `sum(plans, p => p.price * 12)`) |
 | `avg(list, field)` | Average of a field |
 | `min(list, field)`, `max(list, field)` | Smallest / largest value of a field |
-| `count(list, test)` | How many items pass a test: `count(items, i => i.cost < 5)` |
+| `count(list, test)` | How many items pass a test: `count(plans, p => p.price < 30)` |
 | `sortBy(list, field, descending = false)` | A sorted copy of a list |
 | `keys(group)`, `values(group)` | The names / values in a group |
 | `Number(x)`, `String(x)`, `Boolean(x)`, `isNaN(x)` | Conversions |
@@ -82,30 +84,32 @@ Long paths and repeated formulas can get a short name in a `define` block:
 
 ````markdown
 ```define
-start = snake.orange.start_length          // a shortcut to a data value
-avgRoll = round(dice.count * (dice.sides + 1) / 2)
+users = limits.max_users                   // a shortcut to a data value
+yearly = pricing.base_price * 12
 ```
 
-The orange snake starts at {{start}} segments. The average roll is {{avgRoll}}.
+Up to {{users}} users, {{yearly}} a year.
 ````
 
 Each line is `name = formula`; `//` starts a comment. A define applies **from its line down**, until a later define gives the same name a new formula:
 
 ````markdown
 ```define
-start = snake.orange.start_length
+plan = plans.0
 ```
-Orange: {{start}}
+{{plan.name}} costs {{plan.price}}.
 
 ```define
-start = snake.green.start_length
+plan = plans.1
 ```
-Green: {{start}}
+{{plan.name}} costs {{plan.price}}.
 ````
 
-Defines can use the data and earlier defines. Ctrl+click works through them: on `{{start}}` it edits `snake.orange.start_length` (or the green one, further down), and on `{{avgRoll}}` it offers `dice.count` and `dice.sides`.
+Defines can use the data and earlier defines. Ctrl+click works through them: on the first `{{plan.price}}` it edits `plans.0.price`, on the second `plans.1.price`, and on `{{yearly}}` it offers `pricing.base_price`.
 
-Define blocks are hidden while you read. Turn on **Show define blocks** in the settings to see each one as a single line, marked **define**, with its `name = value` pairs (hover a pair for its formula). To edit a hidden block, move the cursor into it with the arrow keys, or switch to Source mode. A define with an error always shows, in red.
+**Showing and hiding.** Define blocks are hidden by default, so a reader only sees the text. While they're hidden, a note that has them shows a small **{ }** button in its bottom-right corner; click it to show them. Shown, each block is one line marked **define**, with its `name = value` pairs (hover a pair for its formula). Ctrl+click a shown define block to hide them again. The **Show define blocks** setting switches the same thing.
+
+In Live Preview a hidden block is a thin dashed line; click it to edit the block. A define with an error always shows, in red.
 
 ## Tables and lists from data
 
@@ -113,22 +117,22 @@ An `each` code block repeats lines for every item in a list:
 
 ````markdown
 ```each
-for item in sortBy(items, "cost")
-| # | Item | Cost |
+for plan in sortBy(plans, "price")
+| # | Plan | Price |
 |---:|---|---:|
-| {{index}} | {{item.name}} | {{item.cost}} |
-| | **Total** | **{{sum(items, "cost")}}** |
+| {{index}} | {{plan.name}} | {{plan.price}} |
+| | **Total** | **{{sum(plans, "price")}}** |
 ```
 ````
 
-The first line says which list to use and what to call each item: `for item in <formula>`. Lines that use `item` (or `{{index}}`, counting from 1) repeat for each item. Other lines, like the header and the total, appear once.
+The first line says which list to use and what to call each item: `for plan in <formula>`. Lines that use `plan` (or `{{index}}`, counting from 1) repeat for each item. Other lines, like the header and the total, appear once.
 
 It works for any Markdown, not only tables:
 
 ````markdown
 ```each
-for item in items.filter(i => i.rarity === "common")
-- **{{item.name}}** ({{item.cost}} coins)
+for plan in plans.filter(p => p.tier === "pro")
+- **{{plan.name}}**: {{plan.price}} a month
 ```
 ````
 
@@ -136,12 +140,12 @@ for item in items.filter(i => i.rarity === "common")
 
 - **Plain click** a value to see and edit its `{{formula}}` text, like any other text.
 - **Ctrl+click** (Cmd+click on Mac) a value to change it in the data file. Hover a value to see whether it can be edited:
-  - **A value from the data** (`{{dice.count}}`) opens a small window to change it.
-  - **A calculated value** (`{{round(dice.count * 3.5)}}`) opens **Edit inputs**: every data value it's calculated from, with a live preview of the new result.
-  - Values with nothing to edit, like `{{items.length}}` or `{{1 + 2}}`, don't open a window.
-- **Autocomplete** works anywhere inside `{{ }}`, for the name you're typing: `{{round(dice.co` suggests `dice.count`. It lists the defines in effect at that spot, your data's names and fields (each with its value), the built-in functions and `Math.`. Picking a group like `dice` adds the dot, so you can go straight on to its fields. Fields of arrow-function parameters (the `i.` in `items.filter(i => i.cost)`) aren't suggested.
+  - **A value from the data** (`{{limits.max_users}}`) opens a small window to change it.
+  - **A calculated value** (`{{round(pricing.base_price * 1.2)}}`) opens **Edit inputs**: every data value it's calculated from, with a live preview of the new result.
+  - Values with nothing to edit, like `{{plans.length}}` or `{{1 + 2}}`, don't open a window.
+- **Autocomplete** works anywhere inside `{{ }}`, for the name you're typing: `{{round(pricing.ba` suggests `pricing.base_price`. It lists the defines in effect at that spot, your data's names and fields (each with its value), the built-in functions and `Math.`. Picking a group like `pricing` adds the dot, so you can go straight on to its fields. Fields of arrow-function parameters (the `p.` in `plans.filter(p => p.price)`) aren't suggested.
 - **New names:** when what you're typing doesn't exist yet, the list ends with:
-  - **+ Add "shop.tax" to the data:** enter a value and it's written to the data file.
+  - **+ Add "pricing.tax" to the data:** enter a value and it's written to the data file.
   - **+ Define "tax" here:** enter a formula and `tax = ...` goes into the define block above (or a new one under the section's heading).
 
   Both windows have the same autocomplete in their fields.
@@ -150,12 +154,12 @@ Data Vars never adds, removes or resizes list entries, and it keeps a value's ty
 
 ## Checking notes
 
-Data files change. A key gets renamed for the game, a list item is removed, and a document that uses it quietly breaks. Data Vars can check notes for:
+Data files change. A key gets renamed in the app, a list item is removed, and a document that uses it quietly breaks. Data Vars can check notes for:
 
 - `{{values}}` that don't work (typos, renamed keys, mistakes in formulas)
 - `each` blocks with a wrong first line or broken lines
-- a data file that's missing or isn't valid JSON
 - `define` lines that don't work, names used before they're defined, defines that are never used (warning), and defines that hide a data key (warning)
+- a data file that's missing or isn't valid JSON
 - data keys that hide a built-in function (warning)
 
 ### In Obsidian
@@ -171,8 +175,8 @@ npx -y github:gevasaf/obsidian-data-vars docs/
 ```
 
 ```
-docs/GDD.md:14  error    {{dice.cont}}: dice.cont is undefined
-docs/GDD.md:31  error    {{item.nmae}}: item.nmae is undefined
+docs/spec.md:14  error    {{limits.max_user}}: limits.max_user is undefined
+docs/spec.md:31  error    {{plan.nmae}}: plan.nmae is undefined
 
 Checked 3 notes: 2 errors, 0 warnings.
 ```
@@ -212,7 +216,7 @@ jobs:
 ## Settings
 
 - **Default data file:** the JSON file for notes that don't name one with `data:` in their frontmatter.
-- **Show define blocks:** show each define block as a short list of names and values (off by default).
+- **Show define blocks:** show define blocks as one line of names and values (off by default). Also switched by the **{ }** button and by Ctrl+clicking a define block.
 
 ## Development
 

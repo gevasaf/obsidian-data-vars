@@ -3,7 +3,7 @@
  * See README.md for usage. Reading notes is done by core.js and formula.js,
  * which the command-line checker shares.
  */
-import { Plugin, PluginSettingTab, Setting, Notice, Modal, Platform, EditorSuggest, AbstractInputSuggest, MarkdownView, MarkdownRenderer,
+import { Plugin, PluginSettingTab, Setting, Notice, Modal, Platform, EditorSuggest, AbstractInputSuggest, setIcon, MarkdownView, MarkdownRenderer,
   MarkdownRenderChild, TFile, normalizePath, editorInfoField, editorLivePreviewField } from "obsidian";
 import { ViewPlugin, Decoration, WidgetType } from "@codemirror/view";
 import { StateEffect, RangeSetBuilder } from "@codemirror/state";
@@ -41,12 +41,8 @@ class DataVarsSettingTab extends PluginSettingTab {
       }));
     new Setting(this.containerEl)
       .setName("Show define blocks")
-      .setDesc("Show each define block as a short list of its names and values. When off, define blocks are hidden in Reading view and Live Preview; move the cursor into one with the arrow keys, or use Source mode, to edit it. Blocks with errors always show.")
-      .addToggle((t) => t.setValue(this.plugin.settings.showDefines).onChange(async (v) => {
-        this.plugin.settings.showDefines = v;
-        await this.plugin.saveData(this.plugin.settings);
-        this.plugin.refreshAll();
-      }));
+      .setDesc("Show each define block as one line of names and values. When off, define blocks are hidden in Reading view and shown as a thin line in Live Preview (click it to edit). You can also " + MOD_KEY + "+click a define block, or the { } button in the corner of a note, to switch. Blocks with errors always show.")
+      .addToggle((t) => t.setValue(this.plugin.settings.showDefines).onChange((v) => void this.plugin.setShowDefines(v)));
   }
 }
 
@@ -834,19 +830,40 @@ export default class DataVarsPlugin extends Plugin {
           return;
         }
         if (!this.settings.showDefines) {
+          // Reading view hides it completely (CSS). The editor keeps a thin line instead:
+          // a block the editor can't measure (display: none) breaks clicking and typing there.
           el.addClass("datavars-hidden");
+          el.createDiv({ cls: "datavars-define-collapsed" });
           return;
         }
-        // One compact line: a "define" badge, then name = value pairs (formula on hover).
+        // One compact line: a "define" badge, then name = value pairs.
         const line = el.createDiv({ cls: "datavars-define" });
-        line.createSpan({ cls: "datavars-define-badge", text: "define" });
+        const badge = line.createSpan({ cls: "datavars-define-badge", text: "define" });
+        attachTooltip(badge, (tip) => tip.createDiv({ cls: "datavars-tooltip-action", text: MOD_KEY + "+click to hide define blocks" }));
         for (const s of statements) {
           const v = res.versions[s.name] && res.versions[s.name].find((x) => x.line === s.line);
-          const pair = line.createSpan({ cls: "datavars-define-pair", attr: { title: s.name + " = " + s.formula } });
+          const pair = line.createSpan({ cls: "datavars-define-pair" });
           pair.createSpan({ cls: "datavars-define-name", text: s.name });
           pair.createSpan({ cls: "datavars-define-eq", text: " = " });
           pair.createSpan({ cls: "datavars-define-value", text: v && v.value !== undefined ? summarize(v.value) : "" });
+          attachTooltip(pair, (tip) => {
+            tip.createDiv({ cls: "datavars-tooltip-source", text: s.name + " = " + s.formula });
+            tip.createDiv({ cls: "datavars-tooltip-action", text: MOD_KEY + "+click to hide define blocks" });
+          });
         }
+        // Ctrl/Cmd+click anywhere on the line hides define blocks (a plain click edits, as usual).
+        line.addEventListener("mousedown", (e) => {
+          if (isEditClick(e)) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        });
+        line.addEventListener("click", (e) => {
+          if (!isEditClick(e)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          void this.setShowDefines(false);
+        });
       }));
 
     // ```each: repeat markdown for every item of a list.
@@ -870,6 +887,11 @@ export default class DataVarsPlugin extends Plugin {
     // Live Preview: show values in place of {{...}} unless the cursor is on it.
     this.registerEditorExtension(livePreviewExtension(this));
 
+    // The corner button follows the notes that are open.
+    this.registerEvent(this.app.workspace.on("layout-change", () => this.updateDefineButtons()));
+    this.registerEvent(this.app.workspace.on("file-open", () => this.updateDefineButtons()));
+    this.app.workspace.onLayoutReady(() => this.updateDefineButtons());
+
     // Recompute when a note or its data file changes.
     this.registerEvent(this.app.vault.on("modify", (file) => {
       let changed = false;
@@ -881,6 +903,44 @@ export default class DataVarsPlugin extends Plugin {
       }
       if (changed) this.refreshAll();
     }));
+  }
+
+  async setShowDefines(value) {
+    this.settings.showDefines = value;
+    await this.saveData(this.settings);
+    this.refreshAll();
+  }
+
+  /**
+   * While define blocks are hidden, notes that have them get a small { } button in the corner
+   * (it doesn't scroll with the note). Clicking it shows define blocks again.
+   */
+  updateDefineButtons() {
+    for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+      const view = leaf.view;
+      if (!(view instanceof MarkdownView)) continue;
+      const host = view.contentEl;
+      let button = host.querySelector(":scope > .datavars-define-toggle");
+      const res = view.file ? this.getDataSync(view.file.path) : null;
+      const show = !this.settings.showDefines && res && res.defineStatements && res.defineStatements.length > 0;
+      if (!show) {
+        if (button) button.remove();
+        continue;
+      }
+      if (button) continue;
+      host.addClass("datavars-toggle-host");
+      button = host.createDiv({ cls: "datavars-define-toggle", attr: { "aria-label": "Show define blocks" } });
+      setIcon(button, "braces");
+      attachTooltip(button, (tip) => {
+        tip.createDiv({ cls: "datavars-tooltip-note", text: "This note's define blocks are hidden" });
+        tip.createDiv({ cls: "datavars-tooltip-action", text: "Click to show them" });
+      });
+      button.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        void this.setShowDefines(true);
+      });
+    }
   }
 
   async checkAndShow(editor, file) {
@@ -983,5 +1043,6 @@ export default class DataVarsPlugin extends Plugin {
       if (cm) cm.dispatch({ effects: refreshEffect.of(null) });
     });
     for (const entry of this.live) void entry.run();
+    this.updateDefineButtons();
   }
 }
