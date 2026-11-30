@@ -105,7 +105,7 @@ Green: {{start}}
 
 Defines can use the data and earlier defines. Ctrl+click works through them: on `{{start}}` it edits `snake.orange.start_length` (or the green one, further down), and on `{{avgRoll}}` it offers `dice.count` and `dice.sides`.
 
-Define blocks are hidden while you read. Turn on **Show define blocks** in the settings to see each one as a short list of names and values. To edit a hidden block, move the cursor into it with the arrow keys, or switch to Source mode. A define with an error always shows, in red.
+Define blocks are hidden while you read. Turn on **Show define blocks** in the settings to see each one as a single line, marked **define**, with its `name = value` pairs (hover a pair for its formula). To edit a hidden block, move the cursor into it with the arrow keys, or switch to Source mode. A define with an error always shows, in red.
 
 ## Tables and lists from data
 
@@ -143,6 +143,8 @@ for item in items.filter(i => i.rarity === "common")
 - **New names:** when what you're typing doesn't exist yet, the list ends with:
   - **+ Add "shop.tax" to the data:** enter a value and it's written to the data file.
   - **+ Define "tax" here:** enter a formula and `tax = ...` goes into the define block above (or a new one under the section's heading).
+
+  Both windows have the same autocomplete in their fields.
 
 Data Vars never adds, removes or resizes list entries, and it keeps a value's type (a number stays a number). When it saves the data file, it writes standard two-space JSON, with each list item kept on one line.
 

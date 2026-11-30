@@ -152,24 +152,35 @@
   display: none;
 }
 .datavars-define {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  padding: 2px 8px;
+  border-left: 2px solid var(--interactive-accent);
+  font-family: var(--font-monospace);
   font-size: var(--font-smaller);
   color: var(--text-muted);
-  border-collapse: collapse;
 }
-.datavars-define td {
-  padding: 1px 12px 1px 0;
-  border: none;
+.datavars-define-badge {
+  font-family: var(--font-interface);
+  font-size: var(--font-smallest);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-accent);
+}
+.datavars-define-pair {
+  cursor: default;
 }
 .datavars-define-name {
-  font-family: var(--font-monospace);
   color: var(--text-normal);
 }
-.datavars-define-formula {
-  font-family: var(--font-monospace);
+.datavars-define-eq {
+  color: var(--text-faint);
 }
 .datavars-define-value {
-  font-weight: var(--font-semibold);
   color: var(--text-normal);
+  font-weight: var(--font-semibold);
 }
 .datavars-suggest-tag {
   margin-left: 6px;

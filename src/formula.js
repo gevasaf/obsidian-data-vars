@@ -4,7 +4,7 @@
  * Supported: numbers, strings, true/false/null, [lists], names, a.b and a[0],
  * + - * / % **, comparisons, && || ?? !, a ? b : c, function calls to the built-in
  * helpers and Math, safe list/text methods (filter, map, includes, ...), and
- * arrow functions (i => i.cost > 3).
+ * arrow functions (x => x.price > 10).
  *
  * Not supported, by design: assignment inside formulas, `this`, `new`, reading
  * prototypes or anything that isn't data, and calling arbitrary functions.
@@ -19,7 +19,7 @@ export class FormulaError extends Error {}
 const parseCache = new Map();
 
 /**
- * Allow data-path style list positions: items.0.cost -> items[0].cost.
+ * Allow data-path style list positions: products.0.price -> products[0].price.
  * Only after a name, ] or ), and never inside text or inside a number like 2.5.
  */
 function normalizePositions(src) {
@@ -129,7 +129,7 @@ function readMember(obj, key, exprText) {
 function callMethod(obj, name, args) {
   if (Array.isArray(obj) && LIST_METHODS.has(name)) {
     if (["filter", "map", "find", "findIndex", "some", "every", "reduce"].includes(name) && !isFunction(args[0])) {
-      throw new FormulaError(name + "() needs a function, like " + name + "(i => i.cost)");
+      throw new FormulaError(name + "() needs a function, like " + name + "(x => x.price)");
     }
     return Array.prototype[name].apply(obj, args);
   }

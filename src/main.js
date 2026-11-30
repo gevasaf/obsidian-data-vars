@@ -3,7 +3,7 @@
  * See README.md for usage. Reading notes is done by core.js and formula.js,
  * which the command-line checker shares.
  */
-import { Plugin, PluginSettingTab, Setting, Notice, Modal, Platform, EditorSuggest, MarkdownView, MarkdownRenderer,
+import { Plugin, PluginSettingTab, Setting, Notice, Modal, Platform, EditorSuggest, AbstractInputSuggest, MarkdownView, MarkdownRenderer,
   MarkdownRenderChild, TFile, normalizePath, editorInfoField, editorLivePreviewField } from "obsidian";
 import { ViewPlugin, Decoration, WidgetType } from "@codemirror/view";
 import { StateEffect, RangeSetBuilder } from "@codemirror/state";
@@ -32,8 +32,8 @@ class DataVarsSettingTab extends PluginSettingTab {
     this.containerEl.empty();
     new Setting(this.containerEl)
       .setName("Default data file")
-      .setDesc("JSON file for notes that don't name one with 'data:' in their frontmatter. Path from the vault root, for example data/balance.json.")
-      .addText((t) => t.setPlaceholder("data/balance.json").setValue(this.plugin.settings.dataFile).onChange(async (v) => {
+      .setDesc("JSON file for notes that don't name one with 'data:' in their frontmatter. Path from the vault root, for example data/values.json.")
+      .addText((t) => t.setPlaceholder("data/values.json").setValue(this.plugin.settings.dataFile).onChange(async (v) => {
         this.plugin.settings.dataFile = v.trim();
         await this.plugin.saveData(this.plugin.settings);
         this.plugin.cache.clear();
@@ -112,13 +112,15 @@ function attachEditHandlers(span, plugin, filePath, expr, note, line) {
     if (!isEditClick(e)) return;
     e.preventDefault();
     e.stopPropagation();
-    // Only open the window when there's something to edit (not for {{items.length}}, groups, constants).
-    if (editTargets(expr, note, line).paths.length) new EditValuesModal(plugin, filePath, expr, line).open();
   });
   span.addEventListener("click", (e) => {
-    if (isEditClick(e)) {
-      e.preventDefault();
-      e.stopPropagation();
+    if (!isEditClick(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    // Open once the click is over, so no half-finished mouse gesture is left with the editor.
+    // Only when there's something to edit (not for {{items.length}}, groups, constants).
+    if (editTargets(expr, note, line).paths.length) {
+      window.setTimeout(() => new EditValuesModal(plugin, filePath, expr, line).open(), 0);
     }
   });
 }
@@ -175,6 +177,17 @@ async function writeDataValues(app, dataFile, entries) {
 async function readJson(app, dataFile) {
   const f = app.vault.getAbstractFileByPath(normalizePath(dataFile));
   return f instanceof TFile ? JSON.parse(await app.vault.read(f)) : null;
+}
+
+/**
+ * After a window closes, give the keyboard back to the note's editor. Without this, focus can
+ * be left on an element that's gone, and typing and shortcuts stop reaching Obsidian.
+ */
+function focusEditorSoon(app, editor) {
+  window.setTimeout(() => {
+    const target = editor || (app.workspace.activeEditor && app.workspace.activeEditor.editor);
+    if (target) target.focus();
+  }, 0);
 }
 
 // ---- edit window ----------------------------------------------------------------------
@@ -316,22 +329,131 @@ class EditValuesModal extends Modal {
 
   onClose() {
     this.contentEl.empty();
+    focusEditorSoon(this.app, this.opts && this.opts.editor);
   }
 }
 
 // ---- autocomplete, "Add value" and "Define" --------------------------------------
 
-/**
- * Autocomplete inside {{ formulas }}: for the name or path being typed at the cursor, suggest
- * defines in effect here, the data's names and fields, built-in functions and Math. For a
- * name that doesn't exist yet, offer to add it to the data or define it here.
- */
 /** A suggestion for a name; a group (not a list) continues with "." so its fields come up next. */
 function nameItem(path, value) {
   const group = value !== null && typeof value === "object" && !Array.isArray(value);
   return { kind: "name", insert: group ? path + "." : path, label: path, detail: summarize(value) };
 }
 
+/**
+ * Suggestions for the name being typed (`fc` from formulaContext), shared by the editor and the
+ * form fields. `functions`: include built-in functions and Math (off for plain data paths).
+ * `create`: add "Add to the data" / "Define here" for a name that doesn't exist yet.
+ */
+function suggestNames(res, scope, fc, { functions = true, create = false } = {}) {
+  const part = fc.part.toLowerCase();
+  const rank = (list) => [
+    ...list.filter((k) => k.toLowerCase().startsWith(part)),
+    ...list.filter((k) => !k.toLowerCase().startsWith(part) && k.toLowerCase().includes(part)),
+  ];
+  const out = [];
+  if (fc.base) {
+    let obj;
+    try {
+      obj = runFormula(fc.base, scope);
+    } catch {
+      obj = undefined;
+    }
+    if (obj === Math && functions) {
+      for (const k of rank(Object.getOwnPropertyNames(Math))) {
+        out.push({ kind: "name", insert: "Math." + k, label: "Math." + k, detail: typeof Math[k] === "function" ? "function" : formatValue(Math[k]) });
+      }
+    } else if (obj && typeof obj === "object" && obj !== Math) {
+      for (const k of rank(Object.keys(obj))) out.push(nameItem(fc.base + "." + k, obj[k]));
+    }
+  } else {
+    const defined = functions ? Object.keys(res.versions).filter((n) => Object.prototype.hasOwnProperty.call(scope, n)) : [];
+    const dataKeys = res.data && typeof res.data === "object" ? Object.keys(res.data).filter((k) => !defined.includes(k)) : [];
+    for (const k of rank(defined)) out.push({ ...nameItem(k, scope[k]), tag: "define" });
+    for (const k of rank(dataKeys)) out.push(nameItem(k, res.data[k]));
+    if (functions && fc.part) {
+      for (const k of rank(Object.keys(HELPERS))) out.push({ kind: "name", insert: k + "(", label: k + "( )", detail: "function" });
+      if ("math".startsWith(part)) out.push({ kind: "name", insert: "Math.", label: "Math.", detail: "math functions" });
+    }
+  }
+  if (create) {
+    let exists = false;
+    if (fc.token && !fc.token.endsWith(".")) {
+      try {
+        exists = runFormula(fc.token, scope) !== undefined;
+      } catch {
+        exists = false;
+      }
+    }
+    if (!exists && res.dataFile && (fc.token === "" || PATH_RE.test(fc.token))) out.push({ kind: "add", query: fc.token });
+    if (!exists && IDENT_RE.test(fc.token) && !Object.prototype.hasOwnProperty.call(HELPERS, fc.token)) out.push({ kind: "define", query: fc.token });
+  }
+  return out;
+}
+
+/** How a suggestion looks, the same in the editor and in form fields. */
+function renderSuggestionItem(item, el) {
+  el.addClass("datavars-suggest");
+  if (item.kind === "add") {
+    el.createSpan({ cls: "datavars-suggest-create", text: item.query ? "+ Add \u201c" + item.query + "\u201d to the data" : "+ Add a value to the data" });
+    return;
+  }
+  if (item.kind === "define") {
+    el.createSpan({ cls: "datavars-suggest-create", text: "+ Define \u201c" + item.query + "\u201d here" });
+    return;
+  }
+  const name = el.createSpan({ cls: "datavars-suggest-name", text: item.label });
+  if (item.tag) name.createSpan({ cls: "datavars-suggest-tag", text: item.tag });
+  el.createSpan({ cls: "datavars-suggest-value", text: item.detail });
+}
+
+/**
+ * Autocomplete in a form field (the Define window's formula, the Add value window's path),
+ * using the same suggestions as the editor. `context()` returns { res, scope }.
+ */
+class FormulaInputSuggest extends AbstractInputSuggest {
+  constructor(app, inputEl, context, options) {
+    super(app, inputEl);
+    this.inputEl = inputEl;
+    this.context = context;
+    this.options = options;
+  }
+
+  getSuggestions(query) {
+    const { res, scope } = this.context();
+    if (!res) return [];
+    const caret = this.inputEl.selectionStart ?? query.length;
+    // Reuse the editor's formula reading by treating the field as the inside of {{ }}.
+    const fc = formulaContext("{{" + query, caret + 2);
+    if (!fc || fc.arrowParam) return [];
+    this.fc = fc;
+    return suggestNames(res, scope, fc, this.options);
+  }
+
+  renderSuggestion(item, el) {
+    renderSuggestionItem(item, el);
+  }
+
+  selectSuggestion(item) {
+    const value = this.inputEl.value;
+    const start = this.fc.tokenStart - 2;
+    const end = (this.inputEl.selectionStart ?? value.length);
+    const next = value.slice(0, start) + item.insert + value.slice(end);
+    this.setValue(next);
+    const caret = start + item.insert.length;
+    this.inputEl.setSelectionRange(caret, caret);
+    // Let the form see the change (validation, preview); a group's fields come up next.
+    this.inputEl.dispatchEvent(new Event("input"));
+    if (!item.insert.endsWith(".")) this.close();
+  }
+}
+
+/**
+ * Autocomplete inside {{ formulas }}: for the name or path being typed at the cursor, suggest
+ * defines in effect here, the data's names and fields, built-in functions and Math. For a
+ * name that doesn't exist yet, offer to add it to the data or define it here.
+ */
 class ValueSuggest extends EditorSuggest {
   constructor(plugin) {
     super(plugin.app);
@@ -351,63 +473,11 @@ class ValueSuggest extends EditorSuggest {
   async getSuggestions(ctx) {
     const res = await this.plugin.getData(ctx.file.path);
     if (!res) return [];
-    const fc = this.fc;
-    const scope = res.scopeAt(ctx.start.line);
-    const part = fc.part.toLowerCase();
-    const matches = (k) => k.toLowerCase().includes(part);
-    const rank = (list) => [...list.filter((k) => k.toLowerCase().startsWith(part)), ...list.filter((k) => !k.toLowerCase().startsWith(part) && matches(k))];
-    const out = [];
-
-    if (fc.base) {
-      let obj;
-      try {
-        obj = runFormula(fc.base, scope);
-      } catch {
-        obj = undefined;
-      }
-      if (obj === Math) {
-        for (const k of rank(Object.getOwnPropertyNames(Math))) out.push({ kind: "name", insert: "Math." + k, label: "Math." + k, detail: typeof Math[k] === "function" ? "function" : formatValue(Math[k]) });
-      } else if (obj && typeof obj === "object") {
-        for (const k of rank(Object.keys(obj))) out.push(nameItem(fc.base + "." + k, obj[k]));
-      }
-    } else {
-      const defined = Object.keys(res.versions).filter((n) => Object.prototype.hasOwnProperty.call(scope, n));
-      const dataKeys = res.data && typeof res.data === "object" ? Object.keys(res.data).filter((k) => !defined.includes(k)) : [];
-      for (const k of rank(defined)) out.push({ ...nameItem(k, scope[k]), tag: "define" });
-      for (const k of rank(dataKeys)) out.push(nameItem(k, res.data[k]));
-      if (fc.part) {
-        for (const k of rank(Object.keys(HELPERS))) out.push({ kind: "name", insert: k + "(", label: k + "( )", detail: "function" });
-        if ("math".startsWith(part)) out.push({ kind: "name", insert: "Math.", label: "Math.", detail: "math functions" });
-      }
-    }
-
-    // Offer to create what's being typed, when it doesn't exist yet.
-    let exists = false;
-    if (fc.token && !fc.token.endsWith(".")) {
-      try {
-        exists = runFormula(fc.token, scope) !== undefined;
-      } catch {
-        exists = false;
-      }
-    }
-    if (!exists && res.dataFile && (fc.token === "" || PATH_RE.test(fc.token))) out.push({ kind: "add", query: fc.token });
-    if (!exists && IDENT_RE.test(fc.token) && !Object.prototype.hasOwnProperty.call(HELPERS, fc.token)) out.push({ kind: "define", query: fc.token });
-    return out;
+    return suggestNames(res, res.scopeAt(ctx.start.line), this.fc, { create: true });
   }
 
   renderSuggestion(item, el) {
-    el.addClass("datavars-suggest");
-    if (item.kind === "add") {
-      el.createSpan({ cls: "datavars-suggest-create", text: item.query ? "+ Add “" + item.query + "” to the data" : "+ Add a value to the data" });
-      return;
-    }
-    if (item.kind === "define") {
-      el.createSpan({ cls: "datavars-suggest-create", text: "+ Define “" + item.query + "” here" });
-      return;
-    }
-    const name = el.createSpan({ cls: "datavars-suggest-name", text: item.label });
-    if (item.tag) name.createSpan({ cls: "datavars-suggest-tag", text: item.tag });
-    el.createSpan({ cls: "datavars-suggest-value", text: item.detail });
+    renderSuggestionItem(item, el);
   }
 
   selectSuggestion(item) {
@@ -421,10 +491,10 @@ class ValueSuggest extends EditorSuggest {
       const text = item.insert + (closing && !keepGoing ? "}}" : "");
       editor.replaceRange(text, start, end);
       editor.setCursor({ line: start.line, ch: start.ch + text.length });
-    } else if (item.kind === "add") {
-      new AddValueModal(this.plugin, { editor, file, from: start, to: end, query: item.query, closing }).open();
     } else {
-      new DefineModal(this.plugin, { editor, file, from: start, to: end, name: item.query, closing }).open();
+      // Open after the key or click that picked this is done with.
+      const opts = { editor, file, from: start, to: end, query: item.query, name: item.query, closing };
+      window.setTimeout(() => (item.kind === "add" ? new AddValueModal(this.plugin, opts) : new DefineModal(this.plugin, opts)).open(), 0);
     }
   }
 }
@@ -444,6 +514,7 @@ class AddValueModal extends Modal {
   async build() {
     const { contentEl } = this;
     const res = await this.plugin.getData(this.opts.file.path);
+    this.res = res;
     this.dataFile = res && res.dataFile;
     if (!this.dataFile) {
       contentEl.createEl("p", { text: "This note has no data file. Add 'data: path/to/file.json' to its frontmatter." });
@@ -459,13 +530,14 @@ class AddValueModal extends Modal {
     this.setTitle("Add value");
     let path = this.opts.query;
     let value = "";
-    new Setting(contentEl).setName("Path").setDesc("Where it goes in " + this.dataFile + ", for example shop.slots.")
+    new Setting(contentEl).setName("Path").setDesc("Where it goes in " + this.dataFile + ", for example pricing.base_price.")
       .addText((t) => {
         this.pathInput = t;
-        t.setPlaceholder("shop.slots").setValue(path).onChange((v) => {
+        t.setPlaceholder("pricing.base_price").setValue(path).onChange((v) => {
           path = v.trim();
           this.validate(path, value);
         });
+        new FormulaInputSuggest(this.app, t.inputEl, () => ({ res: this.res, scope: this.res.base }), { functions: false });
       });
     new Setting(contentEl).setName("Value").setDesc("A number, true/false, text, or JSON like [1, 2].")
       .addText((t) => {
@@ -497,7 +569,7 @@ class AddValueModal extends Modal {
     let error = null;
     let info = "";
     const existing = path && PATH_RE.test(path) ? getPath(this.data, path) : undefined;
-    if (!PATH_RE.test(path)) error = "Path looks like group.key, for example shop.slots.";
+    if (!PATH_RE.test(path)) error = "Path looks like group.key, for example pricing.base_price.";
     else if (existing !== undefined) info = path + " already exists (" + summarize(existing) + "). Add inserts it; Value is ignored.";
     else if (pathWriteError(this.data, path)) error = "Can't use " + path + ": " + pathWriteError(this.data, path) + ".";
     else if (value.trim() === "") error = "Enter a value.";
@@ -530,6 +602,7 @@ class AddValueModal extends Modal {
 
   onClose() {
     this.contentEl.empty();
+    focusEditorSoon(this.app, this.opts && this.opts.editor);
   }
 }
 
@@ -552,6 +625,7 @@ class DefineModal extends Modal {
       this.close();
       return;
     }
+    this.res = res;
     this.scope = res.scopeAt(this.opts.from.line);
     this.setTitle("Define");
     let name = this.opts.name;
@@ -564,13 +638,14 @@ class DefineModal extends Modal {
           this.validate(name, formula);
         });
       });
-    new Setting(contentEl).setName("Formula").setDesc("A data path or a calculation, for example snake.start_length.")
+    new Setting(contentEl).setName("Formula").setDesc("A data path or a calculation, for example pricing.base_price * 1.2.")
       .addText((t) => {
         this.formulaInput = t;
-        t.setPlaceholder("snake.start_length").onChange((v) => {
+        t.setPlaceholder("pricing.base_price * 1.2").onChange((v) => {
           formula = v.trim();
           this.validate(name, formula);
         });
+        new FormulaInputSuggest(this.app, t.inputEl, () => ({ res: this.res, scope: this.scope }), {});
       });
     this.status = contentEl.createDiv({ cls: "datavars-create-status" });
     new Setting(contentEl)
@@ -625,6 +700,7 @@ class DefineModal extends Modal {
 
   onClose() {
     this.contentEl.empty();
+    focusEditorSoon(this.app, this.opts && this.opts.editor);
   }
 }
 
@@ -668,6 +744,7 @@ class CheckResultsModal extends Modal {
 
   onClose() {
     this.contentEl.empty();
+    focusEditorSoon(this.app, this.opts && this.opts.editor);
   }
 }
 
@@ -760,13 +837,15 @@ export default class DataVarsPlugin extends Plugin {
           el.addClass("datavars-hidden");
           return;
         }
-        const table = el.createEl("table", { cls: "datavars-define" });
+        // One compact line: a "define" badge, then name = value pairs (formula on hover).
+        const line = el.createDiv({ cls: "datavars-define" });
+        line.createSpan({ cls: "datavars-define-badge", text: "define" });
         for (const s of statements) {
           const v = res.versions[s.name] && res.versions[s.name].find((x) => x.line === s.line);
-          const row = table.createEl("tr");
-          row.createEl("td", { cls: "datavars-define-name", text: s.name });
-          row.createEl("td", { cls: "datavars-define-formula", text: s.formula });
-          row.createEl("td", { cls: "datavars-define-value", text: v && v.value !== undefined ? summarize(v.value) : "" });
+          const pair = line.createSpan({ cls: "datavars-define-pair", attr: { title: s.name + " = " + s.formula } });
+          pair.createSpan({ cls: "datavars-define-name", text: s.name });
+          pair.createSpan({ cls: "datavars-define-eq", text: " = " });
+          pair.createSpan({ cls: "datavars-define-value", text: v && v.value !== undefined ? summarize(v.value) : "" });
         }
       }));
 

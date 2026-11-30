@@ -414,7 +414,7 @@ const PATHLIKE_RE = /^[A-Za-z_$][\w$]*(?:\.(?:[A-Za-z_$][\w$]*|\d+))*$/;
 
 /**
  * The data path {{expr}} points at, following defines that are just another path
- * (start = snake.start_length), when it's a single value really in the data. Else null.
+ * (price = pricing.base_price), when it's a single value really in the data. Else null.
  */
 function aliasPath(expr, note, line, depth = 0) {
   const path = expr.trim();
@@ -518,8 +518,8 @@ function arrowParams(formula) {
  * What's being typed at `ch` in `line`, if the cursor is inside a {{ formula.
  * Returns null outside formulas, inside "text", or after a number. Otherwise:
  * { formulaStart, tokenStart, token, base, part, closed, wholeFormula, arrowParam }
- * where `token` is the name or dotted path ending at the cursor ("dice.co"),
- * `base` the part before its last dot ("dice", or null) and `part` what follows it ("co").
+ * where `token` is the name or dotted path ending at the cursor ("pricing.ba"),
+ * `base` the part before its last dot ("pricing", or null) and `part` what follows it ("ba").
  */
 function formulaContext(line, ch) {
   const before = line.slice(0, ch);
