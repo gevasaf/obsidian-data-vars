@@ -154,34 +154,20 @@
 .datavars-define-collapsed {
   height: 0;
   margin: 3px 0;
+  padding-bottom: 4px;
   border-top: 1px dashed var(--background-modifier-border);
+  cursor: var(--cursor-link);
+}
+.datavars-define-collapsed:hover {
+  border-top-color: var(--interactive-accent);
+}
+.datavars-define-basic {
+  white-space: pre-wrap;
+  font-family: var(--font-monospace);
+  font-size: var(--font-smaller);
+  color: var(--text-muted);
 }
 
-/* Corner button shown while define blocks are hidden */
-.datavars-toggle-host {
-  position: relative;
-}
-.datavars-define-toggle {
-  position: absolute;
-  right: 16px;
-  bottom: 16px;
-  z-index: var(--layer-cover);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-m);
-  background: var(--background-secondary);
-  border: 1px solid var(--background-modifier-border);
-  color: var(--text-muted);
-  cursor: var(--cursor-link);
-  opacity: 0.7;
-}
-.datavars-define-toggle:hover {
-  opacity: 1;
-  color: var(--text-accent);
-}
 .datavars-define {
   display: flex;
   flex-wrap: wrap;

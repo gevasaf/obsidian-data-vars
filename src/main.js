@@ -3,7 +3,7 @@
  * See README.md for usage. Reading notes is done by core.js and formula.js,
  * which the command-line checker shares.
  */
-import { Plugin, PluginSettingTab, Setting, Notice, Modal, Platform, EditorSuggest, AbstractInputSuggest, setIcon, MarkdownView, MarkdownRenderer,
+import { Plugin, PluginSettingTab, Setting, Notice, Modal, Platform, EditorSuggest, AbstractInputSuggest, MarkdownView, MarkdownRenderer,
   MarkdownRenderChild, TFile, normalizePath, editorInfoField, editorLivePreviewField } from "obsidian";
 import { ViewPlugin, Decoration, WidgetType } from "@codemirror/view";
 import { StateEffect, RangeSetBuilder } from "@codemirror/state";
@@ -15,6 +15,10 @@ import {
 } from "./core.js";
 
 const DEFAULT_SETTINGS = { dataFile: "", showDefines: false };
+
+// TEMPORARY (local freeze test): render define blocks as plain, always-visible text,
+// with no live updates, tooltips or click handlers. Set to false to restore the normal display.
+const BASIC_DEFINES = true;
 const SKIP_DOM = "code, pre, .math, mjx-container, .datavars-var";
 const SKIP_NODE = /code|math|frontmatter|comment/i;
 const MOD_KEY = Platform.isMacOS ? "Cmd" : "Ctrl";
@@ -41,7 +45,7 @@ class DataVarsSettingTab extends PluginSettingTab {
       }));
     new Setting(this.containerEl)
       .setName("Show define blocks")
-      .setDesc("Show each define block as one line of names and values. When off, define blocks are hidden in Reading view and shown as a thin line in Live Preview (click it to edit). You can also " + MOD_KEY + "+click a define block, or the { } button in the corner of a note, to switch. Blocks with errors always show.")
+      .setDesc("Show each define block as one line of names and values. When off, define blocks are hidden in Reading view and shown as a thin line in Live Preview. Click a hidden block's line to show them, or " + MOD_KEY + "+click a shown one to hide them. Blocks with errors always show.")
       .addToggle((t) => t.setValue(this.plugin.settings.showDefines).onChange((v) => void this.plugin.setShowDefines(v)));
   }
 }
@@ -173,17 +177,6 @@ async function writeDataValues(app, dataFile, entries) {
 async function readJson(app, dataFile) {
   const f = app.vault.getAbstractFileByPath(normalizePath(dataFile));
   return f instanceof TFile ? JSON.parse(await app.vault.read(f)) : null;
-}
-
-/**
- * After a window closes, give the keyboard back to the note's editor. Without this, focus can
- * be left on an element that's gone, and typing and shortcuts stop reaching Obsidian.
- */
-function focusEditorSoon(app, editor) {
-  window.setTimeout(() => {
-    const target = editor || (app.workspace.activeEditor && app.workspace.activeEditor.editor);
-    if (target) target.focus();
-  }, 0);
 }
 
 // ---- edit window ----------------------------------------------------------------------
@@ -325,7 +318,6 @@ class EditValuesModal extends Modal {
 
   onClose() {
     this.contentEl.empty();
-    focusEditorSoon(this.app, this.opts && this.opts.editor);
   }
 }
 
@@ -598,7 +590,6 @@ class AddValueModal extends Modal {
 
   onClose() {
     this.contentEl.empty();
-    focusEditorSoon(this.app, this.opts && this.opts.editor);
   }
 }
 
@@ -696,7 +687,6 @@ class DefineModal extends Modal {
 
   onClose() {
     this.contentEl.empty();
-    focusEditorSoon(this.app, this.opts && this.opts.editor);
   }
 }
 
@@ -740,7 +730,6 @@ class CheckResultsModal extends Modal {
 
   onClose() {
     this.contentEl.empty();
-    focusEditorSoon(this.app, this.opts && this.opts.editor);
   }
 }
 
@@ -818,8 +807,12 @@ export default class DataVarsPlugin extends Plugin {
     });
 
     // ```define: hidden (default) or a short list of names and values. Errors always show.
-    this.registerMarkdownCodeBlockProcessor("define", (source, el, ctx) =>
-      this.liveBlock(el, ctx, (child, res) => {
+    this.registerMarkdownCodeBlockProcessor("define", (source, el, ctx) => {
+      if (BASIC_DEFINES) {
+        el.createDiv({ cls: "datavars-define-basic", text: source });
+        return;
+      }
+      return this.liveBlock(el, ctx, (child, res) => {
         el.removeClass("datavars-hidden");
         if (!res) return;
         const info = ctx.getSectionInfo(el);
@@ -833,7 +826,20 @@ export default class DataVarsPlugin extends Plugin {
           // Reading view hides it completely (CSS). The editor keeps a thin line instead:
           // a block the editor can't measure (display: none) breaks clicking and typing there.
           el.addClass("datavars-hidden");
-          el.createDiv({ cls: "datavars-define-collapsed" });
+          const collapsed = el.createDiv({ cls: "datavars-define-collapsed" });
+          attachTooltip(collapsed, (tip) => {
+            tip.createDiv({ cls: "datavars-tooltip-note", text: "Define block (hidden)" });
+            tip.createDiv({ cls: "datavars-tooltip-action", text: "Click to show define blocks" });
+          });
+          collapsed.addEventListener("mousedown", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          });
+          collapsed.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            void this.setShowDefines(true);
+          });
           return;
         }
         // One compact line: a "define" badge, then name = value pairs.
@@ -864,7 +870,8 @@ export default class DataVarsPlugin extends Plugin {
           e.stopPropagation();
           void this.setShowDefines(false);
         });
-      }));
+      });
+    });
 
     // ```each: repeat markdown for every item of a list.
     this.registerMarkdownCodeBlockProcessor("each", (source, el, ctx) =>
@@ -887,11 +894,6 @@ export default class DataVarsPlugin extends Plugin {
     // Live Preview: show values in place of {{...}} unless the cursor is on it.
     this.registerEditorExtension(livePreviewExtension(this));
 
-    // The corner button follows the notes that are open.
-    this.registerEvent(this.app.workspace.on("layout-change", () => this.updateDefineButtons()));
-    this.registerEvent(this.app.workspace.on("file-open", () => this.updateDefineButtons()));
-    this.app.workspace.onLayoutReady(() => this.updateDefineButtons());
-
     // Recompute when a note or its data file changes.
     this.registerEvent(this.app.vault.on("modify", (file) => {
       let changed = false;
@@ -909,38 +911,6 @@ export default class DataVarsPlugin extends Plugin {
     this.settings.showDefines = value;
     await this.saveData(this.settings);
     this.refreshAll();
-  }
-
-  /**
-   * While define blocks are hidden, notes that have them get a small { } button in the corner
-   * (it doesn't scroll with the note). Clicking it shows define blocks again.
-   */
-  updateDefineButtons() {
-    for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
-      const view = leaf.view;
-      if (!(view instanceof MarkdownView)) continue;
-      const host = view.contentEl;
-      let button = host.querySelector(":scope > .datavars-define-toggle");
-      const res = view.file ? this.getDataSync(view.file.path) : null;
-      const show = !this.settings.showDefines && res && res.defineStatements && res.defineStatements.length > 0;
-      if (!show) {
-        if (button) button.remove();
-        continue;
-      }
-      if (button) continue;
-      host.addClass("datavars-toggle-host");
-      button = host.createDiv({ cls: "datavars-define-toggle", attr: { "aria-label": "Show define blocks" } });
-      setIcon(button, "braces");
-      attachTooltip(button, (tip) => {
-        tip.createDiv({ cls: "datavars-tooltip-note", text: "This note's define blocks are hidden" });
-        tip.createDiv({ cls: "datavars-tooltip-action", text: "Click to show them" });
-      });
-      button.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        void this.setShowDefines(true);
-      });
-    }
   }
 
   async checkAndShow(editor, file) {
@@ -1043,6 +1013,5 @@ export default class DataVarsPlugin extends Plugin {
       if (cm) cm.dispatch({ effects: refreshEffect.of(null) });
     });
     for (const entry of this.live) void entry.run();
-    this.updateDefineButtons();
   }
 }
