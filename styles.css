@@ -1,0 +1,173 @@
+/* Values shown in place of {{...}} */
+.datavars-var {
+  border-bottom: 1px dotted var(--text-accent);
+}
+.datavars-var-error {
+  color: var(--text-error);
+}
+.datavars-block-error {
+  color: var(--text-error);
+  font-size: var(--font-smaller);
+}
+.datavars-block-error pre {
+  white-space: pre-wrap;
+}
+
+/* Value tooltip */
+.datavars-tooltip {
+  position: fixed;
+  left: var(--datavars-tip-left, 0);
+  top: var(--datavars-tip-top, 0);
+  z-index: var(--layer-tooltip);
+  pointer-events: none;
+  padding: 4px 8px;
+  border-radius: var(--radius-s);
+  background: var(--background-modifier-message);
+  color: var(--text-on-accent);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.4;
+  box-shadow: var(--shadow-s);
+  max-width: 320px;
+}
+.datavars-tooltip-source {
+  font-family: var(--font-monospace);
+}
+.datavars-tooltip-action {
+  font-weight: var(--font-bold);
+}
+.datavars-tooltip-note {
+  opacity: 0.75;
+}
+
+/* {{ autocomplete */
+.datavars-suggest {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.5em;
+}
+.datavars-suggest-name {
+  font-family: var(--font-monospace);
+}
+.datavars-suggest-value {
+  color: var(--text-faint);
+  font-size: var(--font-smaller);
+}
+.datavars-suggest-create {
+  color: var(--text-accent);
+}
+.datavars-create-status {
+  color: var(--text-muted);
+  font-size: var(--font-smaller);
+  margin: 0.5em 0;
+}
+
+/* Edit window: expression, grey box of inputs, result, buttons */
+.datavars-edit-source {
+  font-family: var(--font-monospace);
+  color: var(--text-muted);
+  font-size: var(--font-smaller);
+  margin-bottom: 12px;
+}
+.datavars-edit-fields {
+  max-height: 50vh;
+  overflow-y: auto;
+  background: var(--background-secondary);
+  border-radius: var(--radius-m);
+  padding: 4px 14px;
+  margin-bottom: 12px;
+}
+.datavars-edit-fields .setting-item {
+  padding: 10px 0;
+  border-top: 1px solid var(--background-modifier-border);
+}
+.datavars-edit-fields .setting-item:first-child {
+  border-top: none;
+}
+.datavars-edit-fields .setting-item-info {
+  margin-right: 12px;
+}
+.datavars-edit-name {
+  font-family: var(--font-monospace);
+}
+.datavars-edit-was {
+  display: none;
+  color: var(--text-muted);
+  font-family: var(--font-monospace);
+  white-space: nowrap;
+  margin-right: 8px;
+}
+.datavars-edit-was.is-visible {
+  display: inline;
+}
+.datavars-edit-result {
+  font-weight: var(--font-semibold);
+  margin-bottom: 4px;
+}
+.datavars-edit-error {
+  font-size: var(--font-smaller);
+  margin-bottom: 4px;
+}
+.datavars-edit-error:empty {
+  display: none;
+}
+.datavars-input-error {
+  border-color: var(--text-error);
+}
+
+/* Check results */
+.datavars-check-summary {
+  color: var(--text-muted);
+}
+.datavars-check-list {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.datavars-check-row {
+  display: flex;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: var(--radius-s);
+  cursor: var(--cursor-link);
+}
+.datavars-check-row:hover {
+  background: var(--background-modifier-hover);
+}
+.datavars-check-line {
+  flex: none;
+  min-width: 4.5em;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.datavars-check-row.is-error .datavars-check-message {
+  color: var(--text-error);
+}
+.datavars-check-row.is-warning .datavars-check-message {
+  color: var(--text-warning);
+}
+
+/* define blocks */
+.datavars-hidden,
+.el-pre:has(> .datavars-hidden),
+.cm-embed-block:has(.datavars-hidden) {
+  display: none;
+}
+.datavars-define {
+  font-size: var(--font-smaller);
+  color: var(--text-muted);
+  border-collapse: collapse;
+}
+.datavars-define td {
+  padding: 1px 12px 1px 0;
+  border: none;
+}
+.datavars-define-name {
+  font-family: var(--font-monospace);
+  color: var(--text-normal);
+}
+.datavars-define-formula {
+  font-family: var(--font-monospace);
+}
+.datavars-define-value {
+  font-weight: var(--font-semibold);
+  color: var(--text-normal);
+}

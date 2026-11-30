@@ -1,0 +1,40 @@
+{
+  "name": "obsidian-data-vars",
+  "version": "1.0.0",
+  "description": "Live values from a JSON data file in your notes: variables, formulas, tables, editing, and a doc checker.",
+  "main": "main.js",
+  "bin": {
+    "data-vars-check": "bin/data-vars-check.js"
+  },
+  "scripts": {
+    "build": "node esbuild.config.mjs",
+    "test": "node --test tests/*.test.js",
+    "lint": "eslint .",
+    "check-docs": "node bin/data-vars-check.js"
+  },
+  "keywords": [
+    "obsidian",
+    "plugin",
+    "variables",
+    "json",
+    "game design"
+  ],
+  "author": "Asaf Geva",
+  "license": "MIT",
+  "dependencies": {
+    "@jsep-plugin/arrow": "^1.1.0",
+    "jsep": "^1.4.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "eslint": "^9.30.0",
+    "eslint-plugin-obsidianmd": "^0.6.0",
+    "obsidian": "^1.8.7",
+    "typescript": "^5.8.0",
+    "typescript-eslint": "^8.70.1",
+    "@codemirror/language": "^6.10.0",
+    "@codemirror/state": "^6.5.0",
+    "@codemirror/view": "^6.36.0"
+  },
+  "type": "module"
+}

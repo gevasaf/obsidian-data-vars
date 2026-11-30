@@ -1,0 +1,35 @@
+{
+  "snake": {
+    "start_length": 3,
+    "max_length": 12,
+    "growth_per_apple": 1
+  },
+  "dice": {
+    "count": 2,
+    "sides": 6,
+    "rerolls_per_turn": 1
+  },
+  "vases": {
+    "small": {
+      "picks_offered": 3,
+      "picks_taken": 1,
+      "common_chance": 0.8
+    },
+    "big": {
+      "picks_offered": 5,
+      "picks_taken": 1,
+      "common_chance": 0.5
+    }
+  },
+  "shop": {
+    "slots": 4,
+    "reroll_cost": 2,
+    "fallback_item": "apple"
+  },
+  "items": [
+    { "id": "apple",       "name": "Apple",        "cost": 1, "rarity": "common",   "effect": "Grow by 1 segment" },
+    { "id": "loaded_die",  "name": "Loaded Die",   "cost": 4, "rarity": "uncommon", "effect": "Set one die to 6 once per level" },
+    { "id": "shed_skin",   "name": "Shed Skin",    "cost": 3, "rarity": "common",   "effect": "Drop your last 2 segments to dodge a hit" },
+    { "id": "golden_fang", "name": "Golden Fang",  "cost": 7, "rarity": "rare",     "effect": "Doubles on dice count as an extra move" }
+  ]
+}
