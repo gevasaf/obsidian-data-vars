@@ -1,9 +1,10 @@
-# Builds the plugin and publishes a GitHub release when a version tag (like 1.0.1) is pushed.
-# The tag must match "version" in manifest.json; Obsidian and BRAT download main.js,
-# manifest.json and styles.css from that release.
+# Builds the plugin and publishes a GitHub release for the version in manifest.json.
+# Run it from the Actions tab ("Run workflow"), or push a tag that matches the version.
+# Obsidian and BRAT download main.js, manifest.json and styles.css from the release.
 name: Release
 
 on:
+  workflow_dispatch:
   push:
     tags:
       - "*"
@@ -21,13 +22,15 @@ jobs:
         with:
           node-version: 22
 
-      - name: Check the tag matches manifest.json
+      - name: Read the version
+        id: version
         run: |
           version=$(node -p "require('./manifest.json').version")
-          if [ "$version" != "${GITHUB_REF_NAME}" ]; then
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "$version" ]; then
             echo "Tag ${GITHUB_REF_NAME} doesn't match manifest.json version $version" >&2
             exit 1
           fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - run: npm ci
       - run: npm test
@@ -36,7 +39,9 @@ jobs:
       - name: Create release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" main.js manifest.json styles.css \
-            --title "${GITHUB_REF_NAME}" \
+          gh release create "$VERSION" main.js manifest.json styles.css \
+            --target "$GITHUB_SHA" \
+            --title "$VERSION" \
             --notes-file RELEASE_NOTES.md
