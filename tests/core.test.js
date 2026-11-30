@@ -134,3 +134,23 @@ test("the command-line checker sets its exit code", () => {
   assert.equal(json.checked, 4);
   assert.equal(json.errors, 6);
 });
+
+test("autocomplete finds the name being typed inside a formula", () => {
+  const at = (line) => C.formulaContext(line, line.length);
+  assert.deepEqual([at("{{dice.co").base, at("{{dice.co").part, at("{{dice.co").wholeFormula], ["dice", "co", true]);
+  const mid = at("Avg {{round(dice.count * di");
+  assert.deepEqual([mid.token, mid.tokenStart, mid.wholeFormula], ["di", 25, false]);
+  assert.equal(at('{{"dice.c'), null, "inside text");
+  assert.equal(at("{{2.5"), null, "after a number");
+  assert.equal(at("{{foo().ba"), null, "after a call");
+  assert.equal(at("{{dice.count}} after"), null, "outside a formula");
+  assert.equal(at("{{items.filter(i => i.co").arrowParam, true);
+  assert.equal(C.formulaContext("{{start + di}} tail", 12).closed, true);
+});
+
+test("new defines go in the section's define block, or a new one under its heading", () => {
+  const lines = ["---", "data: d.json", "---", "# Title", "", "## Shop", "", "```define", "a = 1", "```", "", "Text {{"];
+  assert.deepEqual(C.planDefineInsert(lines, 11, "b = 2"), { line: 9, text: "b = 2\n" });
+  assert.deepEqual(C.planDefineInsert(["# T", "Text"], 1, "b = 2"), { line: 1, text: "\n```define\nb = 2\n```\n\n" });
+  assert.deepEqual(C.planDefineInsert(["Text"], 0, "b = 2"), { line: 0, text: "```define\nb = 2\n```\n\n" });
+});

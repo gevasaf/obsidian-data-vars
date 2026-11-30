@@ -139,8 +139,10 @@ for item in items.filter(i => i.rarity === "common")
   - **A value from the data** (`{{dice.count}}`) opens a small window to change it.
   - **A calculated value** (`{{round(dice.count * 3.5)}}`) opens **Edit inputs**: every data value it's calculated from, with a live preview of the new result.
   - Values with nothing to edit, like `{{items.length}}` or `{{1 + 2}}`, don't open a window.
-- **Type `{{`** to get suggestions from your data and the defines above, with each value shown. Type a dot to go into a group: `{{dice.` lists `count` and `sides`.
-- **Add a value:** when you type a path that doesn't exist yet, like `{{shop.tax`, choose **+ Add "shop.tax" to the data**, enter the value, and it's written to the data file and inserted in the note.
+- **Autocomplete** works anywhere inside `{{ }}`, for the name you're typing: `{{round(dice.co` suggests `dice.count`. It lists the defines in effect at that spot, your data's names and fields (each with its value), the built-in functions and `Math.`. Picking a group like `dice` adds the dot, so you can go straight on to its fields. Fields of arrow-function parameters (the `i.` in `items.filter(i => i.cost)`) aren't suggested.
+- **New names:** when what you're typing doesn't exist yet, the list ends with:
+  - **+ Add "shop.tax" to the data:** enter a value and it's written to the data file.
+  - **+ Define "tax" here:** enter a formula and `tax = ...` goes into the define block above (or a new one under the section's heading).
 
 Data Vars never adds, removes or resizes list entries, and it keeps a value's type (a number stays a number). When it saves the data file, it writes standard two-space JSON, with each list item kept on one line.
 

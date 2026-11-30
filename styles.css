@@ -171,3 +171,9 @@
   font-weight: var(--font-semibold);
   color: var(--text-normal);
 }
+.datavars-suggest-tag {
+  margin-left: 6px;
+  font-size: var(--font-smallest);
+  color: var(--text-faint);
+  font-family: var(--font-interface);
+}

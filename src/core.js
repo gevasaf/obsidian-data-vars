@@ -501,6 +501,92 @@ function listItemName(data, path) {
   return "";
 }
 
+// ---- autocomplete inside formulas ------------------------------------------------
+
+/** Names used as arrow-function parameters in a formula: `i` in items.filter(i => i.cost). */
+function arrowParams(formula) {
+  const names = new Set();
+  const single = /([A-Za-z_$][\w$]*)\s*=>/g;
+  const multi = /\(([^()]*)\)\s*=>/g;
+  let m;
+  while ((m = single.exec(formula))) names.add(m[1]);
+  while ((m = multi.exec(formula))) for (const p of m[1].split(",")) if (p.trim()) names.add(p.trim());
+  return names;
+}
+
+/**
+ * What's being typed at `ch` in `line`, if the cursor is inside a {{ formula.
+ * Returns null outside formulas, inside "text", or after a number. Otherwise:
+ * { formulaStart, tokenStart, token, base, part, closed, wholeFormula, arrowParam }
+ * where `token` is the name or dotted path ending at the cursor ("dice.co"),
+ * `base` the part before its last dot ("dice", or null) and `part` what follows it ("co").
+ */
+function formulaContext(line, ch) {
+  const before = line.slice(0, ch);
+  const open = before.lastIndexOf("{{");
+  if (open < 0 || before.indexOf("}}", open) >= 0) return null;
+  const formulaStart = open + 2;
+  const formula = before.slice(formulaStart);
+
+  // Not inside a string.
+  let quote = null;
+  for (let i = 0; i < formula.length; i++) {
+    const c = formula[i];
+    if (quote) {
+      if (c === "\\") i++;
+      else if (c === quote) quote = null;
+    } else if (c === '"' || c === "'" || c === "`") quote = c;
+  }
+  if (quote) return null;
+
+  const m = formula.match(/[A-Za-z_$][\w$]*(?:\.(?:[A-Za-z_$][\w$]*|\d+))*\.?$|$/);
+  const token = m[0];
+  const tokenStart = ch - token.length;
+  const prev = line[tokenStart - 1];
+  // After a number (2.5) or a call/index result (foo().x, a[0].x): nothing to suggest.
+  if (prev && /[\d.)\]]/.test(prev)) return null;
+
+  const dot = token.lastIndexOf(".");
+  const base = dot > 0 ? token.slice(0, dot) : null;
+  const part = dot >= 0 ? token.slice(dot + 1) : token;
+  const head = token.split(".")[0];
+  const after = line.slice(ch);
+  return {
+    formulaStart,
+    tokenStart,
+    token,
+    base,
+    part,
+    closed: /^[^{}]*\}\}/.test(after),
+    wholeFormula: formula.trim() === token,
+    arrowParam: head !== "" && arrowParams(formula).has(head),
+  };
+}
+
+/**
+ * Where to add a new `name = formula` define: the last define block between the cursor's
+ * section heading and the cursor, else a new block right under that heading (or at the top).
+ * Returns { line, text } to insert at the start of `line` (0-based).
+ */
+function planDefineInsert(lines, cursorLine, stmt) {
+  const scan = scanNote(lines.join("\n"));
+  const inBlock = (i) => scan.blocks.some((b) => i >= b.start && i <= b.end);
+  let heading = -1;
+  for (let i = Math.min(cursorLine, lines.length - 1); i > scan.fmEnd; i--) {
+    if (!inBlock(i) && /^#{1,6}\s/.test(lines[i])) {
+      heading = i;
+      break;
+    }
+  }
+  const from = Math.max(heading, scan.fmEnd);
+  const blocks = scan.blocks.filter((b) => b.lang === "define" && b.start > from && b.end < cursorLine && !b.unclosed);
+  if (blocks.length) return { line: blocks[blocks.length - 1].end, text: stmt + "\n" };
+  const block = "```define\n" + stmt + "\n```\n";
+  const at = heading >= 0 ? heading + 1 : scan.fmEnd + 1;
+  const blankAfter = lines[at] === undefined || lines[at].trim() === "";
+  return { line: at, text: (heading >= 0 ? "\n" : "") + block + (blankAfter ? "" : "\n") };
+}
+
 // ---- checking a note -------------------------------------------------------------
 
 /**
@@ -562,6 +648,7 @@ async function checkNote(text, { readFile, defaultDataFile = null } = {}) {
 
 export {
   VAR_RE,
+  IDENT_RE,
   PATH_RE,
   HELPERS,
   hasOwn,
@@ -590,6 +677,9 @@ export {
   editTargets,
   listItemName,
   activeDefine,
+  arrowParams,
+  formulaContext,
+  planDefineInsert,
   parseDefines,
   buildDefines,
   checkNote,

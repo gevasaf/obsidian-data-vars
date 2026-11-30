@@ -9,9 +9,9 @@ import { ViewPlugin, Decoration, WidgetType } from "@codemirror/view";
 import { StateEffect, RangeSetBuilder } from "@codemirror/state";
 import { syntaxTree } from "@codemirror/language";
 import {
-  VAR_RE, PATH_RE, isPlain, getPath, parseValue, formatJson, setPath, pathWriteError, loadNoteData,
+  VAR_RE, IDENT_RE, PATH_RE, HELPERS, isPlain, getPath, parseValue, formatJson, setPath, pathWriteError, loadNoteData,
   formatValue, summarize, evalExpr, expandEach, notEditableReason, evalTracked, editTargets, listItemName,
-  checkNote, runFormula,
+  checkNote, runFormula, formulaContext, planDefineInsert,
 } from "./core.js";
 
 const DEFAULT_SETTINGS = { dataFile: "", showDefines: false };
@@ -319,9 +319,19 @@ class EditValuesModal extends Modal {
   }
 }
 
-// ---- {{ autocomplete and "Add value" ---------------------------------------------
+// ---- autocomplete, "Add value" and "Define" --------------------------------------
 
-/** Autocomplete after {{ : the data's top-level names, fields after a dot, and "Add value". */
+/**
+ * Autocomplete inside {{ formulas }}: for the name or path being typed at the cursor, suggest
+ * defines in effect here, the data's names and fields, built-in functions and Math. For a
+ * name that doesn't exist yet, offer to add it to the data or define it here.
+ */
+/** A suggestion for a name; a group (not a list) continues with "." so its fields come up next. */
+function nameItem(path, value) {
+  const group = value !== null && typeof value === "object" && !Array.isArray(value);
+  return { kind: "name", insert: group ? path + "." : path, label: path, detail: summarize(value) };
+}
+
 class ValueSuggest extends EditorSuggest {
   constructor(plugin) {
     super(plugin.app);
@@ -331,80 +341,95 @@ class ValueSuggest extends EditorSuggest {
 
   onTrigger(cursor, editor, file) {
     if (!file) return null;
-    const before = editor.getLine(cursor.line).slice(0, cursor.ch);
-    const m = before.match(/\{\{([^{}\n]*)$/);
-    if (!m) return null;
-    return { start: { line: cursor.line, ch: cursor.ch - m[1].length }, end: cursor, query: m[1] };
+    const fc = formulaContext(editor.getLine(cursor.line), cursor.ch);
+    // Inside a formula, wait for a first letter (no list after every operator); right after {{ show everything.
+    if (!fc || fc.arrowParam || (fc.token === "" && !fc.wholeFormula)) return null;
+    this.fc = fc;
+    return { start: { line: cursor.line, ch: fc.tokenStart }, end: cursor, query: fc.token };
   }
 
   async getSuggestions(ctx) {
     const res = await this.plugin.getData(ctx.file.path);
-    const q = ctx.query.trim();
+    if (!res) return [];
+    const fc = this.fc;
+    const scope = res.scopeAt(ctx.start.line);
+    const part = fc.part.toLowerCase();
+    const matches = (k) => k.toLowerCase().includes(part);
+    const rank = (list) => [...list.filter((k) => k.toLowerCase().startsWith(part)), ...list.filter((k) => !k.toLowerCase().startsWith(part) && matches(k))];
     const out = [];
-    const data = res && res.data;
-    const scope = res ? res.scopeAt(ctx.start.line) : null;
-    if (data) {
-      const dot = q.lastIndexOf(".");
-      const base = dot > 0 ? q.slice(0, dot) : null;
-      const part = (dot > 0 ? q.slice(dot + 1) : q).toLowerCase();
-      let obj = data;
-      let keys = null;
-      if (base) {
-        try {
-          obj = runFormula(base, scope);
-        } catch {
-          obj = null;
-        }
-      } else {
-        // Top level: the defines in effect here, then the data's names.
-        const defined = Object.keys(res.versions).filter((n) => Object.prototype.hasOwnProperty.call(scope, n));
-        keys = [...defined, ...Object.keys(data).filter((k) => !defined.includes(k))];
-        obj = scope;
+
+    if (fc.base) {
+      let obj;
+      try {
+        obj = runFormula(fc.base, scope);
+      } catch {
+        obj = undefined;
       }
-      if (obj && typeof obj === "object") {
-        keys = keys || Object.keys(obj);
-        const starts = keys.filter((k) => k.toLowerCase().startsWith(part));
-        const contains = keys.filter((k) => !starts.includes(k) && k.toLowerCase().includes(part));
-        for (const k of [...starts, ...contains]) out.push({ kind: "value", insert: (base ? base + "." : "") + k, value: obj[k] });
+      if (obj === Math) {
+        for (const k of rank(Object.getOwnPropertyNames(Math))) out.push({ kind: "name", insert: "Math." + k, label: "Math." + k, detail: typeof Math[k] === "function" ? "function" : formatValue(Math[k]) });
+      } else if (obj && typeof obj === "object") {
+        for (const k of rank(Object.keys(obj))) out.push(nameItem(fc.base + "." + k, obj[k]));
+      }
+    } else {
+      const defined = Object.keys(res.versions).filter((n) => Object.prototype.hasOwnProperty.call(scope, n));
+      const dataKeys = res.data && typeof res.data === "object" ? Object.keys(res.data).filter((k) => !defined.includes(k)) : [];
+      for (const k of rank(defined)) out.push({ ...nameItem(k, scope[k]), tag: "define" });
+      for (const k of rank(dataKeys)) out.push(nameItem(k, res.data[k]));
+      if (fc.part) {
+        for (const k of rank(Object.keys(HELPERS))) out.push({ kind: "name", insert: k + "(", label: k + "( )", detail: "function" });
+        if ("math".startsWith(part)) out.push({ kind: "name", insert: "Math.", label: "Math.", detail: "math functions" });
       }
     }
-    const exists = q && res && (() => {
+
+    // Offer to create what's being typed, when it doesn't exist yet.
+    let exists = false;
+    if (fc.token && !fc.token.endsWith(".")) {
       try {
-        return runFormula(q, scope) !== undefined;
+        exists = runFormula(fc.token, scope) !== undefined;
       } catch {
-        return false;
+        exists = false;
       }
-    })();
-    if (res && res.dataFile && !exists && (q === "" || PATH_RE.test(q))) out.push({ kind: "create", query: q });
+    }
+    if (!exists && res.dataFile && (fc.token === "" || PATH_RE.test(fc.token))) out.push({ kind: "add", query: fc.token });
+    if (!exists && IDENT_RE.test(fc.token) && !Object.prototype.hasOwnProperty.call(HELPERS, fc.token)) out.push({ kind: "define", query: fc.token });
     return out;
   }
 
   renderSuggestion(item, el) {
     el.addClass("datavars-suggest");
-    if (item.kind === "create") {
+    if (item.kind === "add") {
       el.createSpan({ cls: "datavars-suggest-create", text: item.query ? "+ Add “" + item.query + "” to the data" : "+ Add a value to the data" });
       return;
     }
-    el.createSpan({ cls: "datavars-suggest-name", text: item.insert });
-    el.createSpan({ cls: "datavars-suggest-value", text: summarize(item.value) });
+    if (item.kind === "define") {
+      el.createSpan({ cls: "datavars-suggest-create", text: "+ Define “" + item.query + "” here" });
+      return;
+    }
+    const name = el.createSpan({ cls: "datavars-suggest-name", text: item.label });
+    if (item.tag) name.createSpan({ cls: "datavars-suggest-tag", text: item.tag });
+    el.createSpan({ cls: "datavars-suggest-value", text: item.detail });
   }
 
   selectSuggestion(item) {
     const { editor, start, end, file } = this.context;
-    // Swallow closing braces that were already typed or auto-paired.
-    const after = editor.getLine(end.line).slice(end.ch).match(/^\}{0,2}/)[0];
-    const to = { line: end.line, ch: end.ch + after.length };
+    const fc = this.fc;
     this.close();
-    if (item.kind === "value") {
-      editor.replaceRange(item.insert + "}}", start, to);
-      editor.setCursor({ line: start.line, ch: start.ch + item.insert.length + 2 });
+    // A whole new {{value}} typed without its closing braces gets them; inside a longer formula, only the name changes.
+    const closing = fc.wholeFormula && !fc.closed;
+    if (item.kind === "name") {
+      const keepGoing = item.insert.endsWith("(") || item.insert.endsWith(".");
+      const text = item.insert + (closing && !keepGoing ? "}}" : "");
+      editor.replaceRange(text, start, end);
+      editor.setCursor({ line: start.line, ch: start.ch + text.length });
+    } else if (item.kind === "add") {
+      new AddValueModal(this.plugin, { editor, file, from: start, to: end, query: item.query, closing }).open();
     } else {
-      new AddValueModal(this.plugin, { editor, file, from: { line: start.line, ch: start.ch - 2 }, to, query: item.query }).open();
+      new DefineModal(this.plugin, { editor, file, from: start, to: end, name: item.query, closing }).open();
     }
   }
 }
 
-/** Form: data path and value. Writes the value to the data file and inserts {{path}}. */
+/** Form: data path and value. Writes the value to the data file and puts the path at the cursor. */
 class AddValueModal extends Modal {
   constructor(plugin, opts) {
     super(plugin.app);
@@ -488,7 +513,7 @@ class AddValueModal extends Modal {
 
   async submit(path, value) {
     if (this.validate(path, value)) return;
-    const { editor, from, to } = this.opts;
+    const { editor, from, to, closing } = this.opts;
     try {
       if (getPath(this.data, path) === undefined) await writeDataValues(this.app, this.dataFile, [[path, parseValue(value)]]);
     } catch (e) {
@@ -496,9 +521,105 @@ class AddValueModal extends Modal {
       this.status.addClass("datavars-var-error");
       return;
     }
-    editor.replaceRange("{{" + path + "}}", from, to);
-    editor.setCursor({ line: from.line, ch: from.ch + path.length + 4 });
+    const text = path + (closing ? "}}" : "");
+    editor.replaceRange(text, from, to);
+    editor.setCursor({ line: from.line, ch: from.ch + text.length });
     new Notice("Added " + path + " to " + this.dataFile);
+    this.close();
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+}
+
+/** Form: a name and its formula. Adds `name = formula` to the define block above (or a new one). */
+class DefineModal extends Modal {
+  constructor(plugin, opts) {
+    super(plugin.app);
+    this.plugin = plugin;
+    this.opts = opts;
+  }
+
+  onOpen() {
+    void this.build();
+  }
+
+  async build() {
+    const { contentEl } = this;
+    const res = await this.plugin.getData(this.opts.file.path);
+    if (!res) {
+      this.close();
+      return;
+    }
+    this.scope = res.scopeAt(this.opts.from.line);
+    this.setTitle("Define");
+    let name = this.opts.name;
+    let formula = "";
+    new Setting(contentEl).setName("Name").setDesc("Used in formulas from here down.")
+      .addText((t) => {
+        this.nameInput = t;
+        t.setValue(name).onChange((v) => {
+          name = v.trim();
+          this.validate(name, formula);
+        });
+      });
+    new Setting(contentEl).setName("Formula").setDesc("A data path or a calculation, for example snake.start_length.")
+      .addText((t) => {
+        this.formulaInput = t;
+        t.setPlaceholder("snake.start_length").onChange((v) => {
+          formula = v.trim();
+          this.validate(name, formula);
+        });
+      });
+    this.status = contentEl.createDiv({ cls: "datavars-create-status" });
+    new Setting(contentEl)
+      .addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()))
+      .addButton((b) => {
+        this.createBtn = b;
+        b.setButtonText("Define").setCta().onClick(() => this.submit(name, formula));
+      });
+    contentEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.isComposing) {
+        e.preventDefault();
+        this.submit(name, formula);
+      }
+    });
+    this.validate(name, formula);
+    (name ? this.formulaInput : this.nameInput).inputEl.focus();
+  }
+
+  validate(name, formula) {
+    let error = null;
+    let info = "";
+    if (!IDENT_RE.test(name)) error = "Name must be one word: letters, digits, _ (not starting with a digit).";
+    else if (Object.prototype.hasOwnProperty.call(HELPERS, name)) error = "'" + name + "' is a built-in function; pick another name.";
+    else if (!formula) error = "Enter a formula.";
+    else {
+      const out = evalExpr(formula, this.scope);
+      if (out.error) error = out.error;
+      else info = name + " = " + out.value;
+    }
+    if (this.status) {
+      this.status.setText(error || info);
+      this.status.toggleClass("datavars-var-error", !!error);
+    }
+    if (this.createBtn) this.createBtn.setDisabled(!!error);
+    return error;
+  }
+
+  submit(name, formula) {
+    if (this.validate(name, formula)) return;
+    const { editor, from, to, closing } = this.opts;
+    // Put the name at the cursor first, then add the define above it.
+    const text = name + (closing ? "}}" : "");
+    editor.replaceRange(text, from, to);
+    const cursor = { line: from.line, ch: from.ch + text.length };
+    const ins = planDefineInsert(editor.getValue().split("\n"), from.line, name + " = " + formula);
+    editor.replaceRange(ins.text, { line: ins.line, ch: 0 });
+    const added = (ins.text.match(/\n/g) || []).length;
+    editor.setCursor({ line: cursor.line + (ins.line <= cursor.line ? added : 0), ch: cursor.ch });
+    new Notice("Defined " + name);
     this.close();
   }
 
@@ -625,9 +746,8 @@ export default class DataVarsPlugin extends Plugin {
 
     // ```define: hidden (default) or a short list of names and values. Errors always show.
     this.registerMarkdownCodeBlockProcessor("define", (source, el, ctx) =>
-      this.liveBlock(el, ctx, async () => {
+      this.liveBlock(el, ctx, (child, res) => {
         el.removeClass("datavars-hidden");
-        const res = await this.getData(ctx.sourcePath);
         if (!res) return;
         const info = ctx.getSectionInfo(el);
         const statements = res.defineStatements.filter((s) => (info ? s.block === info.lineStart : true));
@@ -652,8 +772,7 @@ export default class DataVarsPlugin extends Plugin {
 
     // ```each: repeat markdown for every item of a list.
     this.registerMarkdownCodeBlockProcessor("each", (source, el, ctx) =>
-      this.liveBlock(el, ctx, async (child) => {
-        const res = await this.getData(ctx.sourcePath);
+      this.liveBlock(el, ctx, async (child, res) => {
         if (!res || res.dataError) {
           errorBox(el, "each: error", (res && res.dataError) || "No data");
           return;
@@ -696,10 +815,16 @@ export default class DataVarsPlugin extends Plugin {
   /** Render a code block now, and again whenever its note's data changes. */
   liveBlock(el, ctx, render) {
     const child = new MarkdownRenderChild(el);
+    let generation = 0;
     const entry = {
+      // Load first, then clear and draw in one go. If a newer redraw started while this one
+      // was loading, this one stops, so overlapping redraws can't both add their output.
       run: async () => {
+        const mine = ++generation;
+        const res = await this.getData(ctx.sourcePath);
+        if (mine !== generation) return;
         el.empty();
-        await render(child);
+        await render(child, res);
       },
     };
     child.onunload = () => this.live.delete(entry);
