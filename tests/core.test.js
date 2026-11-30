@@ -147,10 +147,3 @@ test("autocomplete finds the name being typed inside a formula", () => {
   assert.equal(at("{{items.filter(i => i.co").arrowParam, true);
   assert.equal(C.formulaContext("{{start + di}} tail", 12).closed, true);
 });
-
-test("new defines go in the section's define block, or a new one under its heading", () => {
-  const lines = ["---", "data: d.json", "---", "# Title", "", "## Shop", "", "```define", "a = 1", "```", "", "Text {{"];
-  assert.deepEqual(C.planDefineInsert(lines, 11, "b = 2"), { line: 9, text: "b = 2\n" });
-  assert.deepEqual(C.planDefineInsert(["# T", "Text"], 1, "b = 2"), { line: 1, text: "\n```define\nb = 2\n```\n\n" });
-  assert.deepEqual(C.planDefineInsert(["Text"], 0, "b = 2"), { line: 0, text: "```define\nb = 2\n```\n\n" });
-});

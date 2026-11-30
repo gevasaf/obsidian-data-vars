@@ -107,9 +107,9 @@ plan = plans.1
 
 Defines can use the data and earlier defines. Ctrl+click works through them: on the first `{{plan.price}}` it edits `plans.0.price`, on the second `plans.1.price`, and on `{{yearly}}` it offers `pricing.base_price`.
 
-**Showing and hiding.** Define blocks are hidden by default, so a reader only sees the text. While they're hidden, a note that has them shows a small **{ }** button in its bottom-right corner; click it to show them. Shown, each block is one line marked **define**, with its `name = value` pairs (hover a pair for its formula). Ctrl+click a shown define block to hide them again. The **Show define blocks** setting switches the same thing.
+**Showing and hiding.** Define blocks are hidden by default, so a reader only sees the text. In Live Preview a hidden block is a thin dashed line: click it to show define blocks. Shown, each block is one line marked **define**, with its `name = value` pairs (hover a pair for its formula). Ctrl+click a shown define block to hide them again. The **Show define blocks** setting switches the same thing. In Reading view hidden blocks don't appear at all. A define with an error always shows, in red.
 
-In Live Preview a hidden block is a thin dashed line; click it to edit the block. A define with an error always shows, in red.
+To edit a define block's text, switch to Source mode, or move the cursor into the block with the arrow keys.
 
 ## Tables and lists from data
 
@@ -144,11 +144,7 @@ for plan in plans.filter(p => p.tier === "pro")
   - **A calculated value** (`{{round(pricing.base_price * 1.2)}}`) opens **Edit inputs**: every data value it's calculated from, with a live preview of the new result.
   - Values with nothing to edit, like `{{plans.length}}` or `{{1 + 2}}`, don't open a window.
 - **Autocomplete** works anywhere inside `{{ }}`, for the name you're typing: `{{round(pricing.ba` suggests `pricing.base_price`. It lists the defines in effect at that spot, your data's names and fields (each with its value), the built-in functions and `Math.`. Picking a group like `pricing` adds the dot, so you can go straight on to its fields. Fields of arrow-function parameters (the `p.` in `plans.filter(p => p.price)`) aren't suggested.
-- **New names:** when what you're typing doesn't exist yet, the list ends with:
-  - **+ Add "pricing.tax" to the data:** enter a value and it's written to the data file.
-  - **+ Define "tax" here:** enter a formula and `tax = ...` goes into the define block above (or a new one under the section's heading).
-
-  Both windows have the same autocomplete in their fields.
+- **New values:** when the path you're typing doesn't exist yet, the list ends with **+ Add "pricing.tax" to the data**. Enter a value and it's written to the data file and put in the note. The window's path field has the same autocomplete.
 
 Data Vars never adds, removes or resizes list entries, and it keeps a value's type (a number stays a number). When it saves the data file, it writes standard two-space JSON, with each list item kept on one line.
 
@@ -216,7 +212,7 @@ jobs:
 ## Settings
 
 - **Default data file:** the JSON file for notes that don't name one with `data:` in their frontmatter.
-- **Show define blocks:** show define blocks as one line of names and values (off by default). Also switched by the **{ }** button and by Ctrl+clicking a define block.
+- **Show define blocks:** show define blocks as one line of names and values (off by default). Also switched by clicking a hidden block's dashed line, or Ctrl+clicking a shown one.
 
 ## Development
 

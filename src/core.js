@@ -563,30 +563,6 @@ function formulaContext(line, ch) {
   };
 }
 
-/**
- * Where to add a new `name = formula` define: the last define block between the cursor's
- * section heading and the cursor, else a new block right under that heading (or at the top).
- * Returns { line, text } to insert at the start of `line` (0-based).
- */
-function planDefineInsert(lines, cursorLine, stmt) {
-  const scan = scanNote(lines.join("\n"));
-  const inBlock = (i) => scan.blocks.some((b) => i >= b.start && i <= b.end);
-  let heading = -1;
-  for (let i = Math.min(cursorLine, lines.length - 1); i > scan.fmEnd; i--) {
-    if (!inBlock(i) && /^#{1,6}\s/.test(lines[i])) {
-      heading = i;
-      break;
-    }
-  }
-  const from = Math.max(heading, scan.fmEnd);
-  const blocks = scan.blocks.filter((b) => b.lang === "define" && b.start > from && b.end < cursorLine && !b.unclosed);
-  if (blocks.length) return { line: blocks[blocks.length - 1].end, text: stmt + "\n" };
-  const block = "```define\n" + stmt + "\n```\n";
-  const at = heading >= 0 ? heading + 1 : scan.fmEnd + 1;
-  const blankAfter = lines[at] === undefined || lines[at].trim() === "";
-  return { line: at, text: (heading >= 0 ? "\n" : "") + block + (blankAfter ? "" : "\n") };
-}
-
 // ---- checking a note -------------------------------------------------------------
 
 /**
@@ -679,7 +655,6 @@ export {
   activeDefine,
   arrowParams,
   formulaContext,
-  planDefineInsert,
   parseDefines,
   buildDefines,
   checkNote,

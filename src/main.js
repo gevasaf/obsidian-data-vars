@@ -9,16 +9,13 @@ import { ViewPlugin, Decoration, WidgetType } from "@codemirror/view";
 import { StateEffect, RangeSetBuilder } from "@codemirror/state";
 import { syntaxTree } from "@codemirror/language";
 import {
-  VAR_RE, IDENT_RE, PATH_RE, HELPERS, isPlain, getPath, parseValue, formatJson, setPath, pathWriteError, loadNoteData,
+  VAR_RE, PATH_RE, HELPERS, isPlain, getPath, parseValue, formatJson, setPath, pathWriteError, loadNoteData,
   formatValue, summarize, evalExpr, expandEach, notEditableReason, evalTracked, editTargets, listItemName,
-  checkNote, runFormula, formulaContext, planDefineInsert,
+  checkNote, runFormula, formulaContext,
 } from "./core.js";
 
 const DEFAULT_SETTINGS = { dataFile: "", showDefines: false };
 
-// TEMPORARY (local freeze test): render define blocks as plain, always-visible text,
-// with no live updates, tooltips or click handlers. Set to false to restore the normal display.
-const BASIC_DEFINES = true;
 const SKIP_DOM = "code, pre, .math, mjx-container, .datavars-var";
 const SKIP_NODE = /code|math|frontmatter|comment/i;
 const MOD_KEY = Platform.isMacOS ? "Cmd" : "Ctrl";
@@ -332,7 +329,7 @@ function nameItem(path, value) {
 /**
  * Suggestions for the name being typed (`fc` from formulaContext), shared by the editor and the
  * form fields. `functions`: include built-in functions and Math (off for plain data paths).
- * `create`: add "Add to the data" / "Define here" for a name that doesn't exist yet.
+ * `create`: add "Add to the data" for a name that doesn't exist yet.
  */
 function suggestNames(res, scope, fc, { functions = true, create = false } = {}) {
   const part = fc.part.toLowerCase();
@@ -375,7 +372,6 @@ function suggestNames(res, scope, fc, { functions = true, create = false } = {})
       }
     }
     if (!exists && res.dataFile && (fc.token === "" || PATH_RE.test(fc.token))) out.push({ kind: "add", query: fc.token });
-    if (!exists && IDENT_RE.test(fc.token) && !Object.prototype.hasOwnProperty.call(HELPERS, fc.token)) out.push({ kind: "define", query: fc.token });
   }
   return out;
 }
@@ -387,17 +383,13 @@ function renderSuggestionItem(item, el) {
     el.createSpan({ cls: "datavars-suggest-create", text: item.query ? "+ Add \u201c" + item.query + "\u201d to the data" : "+ Add a value to the data" });
     return;
   }
-  if (item.kind === "define") {
-    el.createSpan({ cls: "datavars-suggest-create", text: "+ Define \u201c" + item.query + "\u201d here" });
-    return;
-  }
   const name = el.createSpan({ cls: "datavars-suggest-name", text: item.label });
   if (item.tag) name.createSpan({ cls: "datavars-suggest-tag", text: item.tag });
   el.createSpan({ cls: "datavars-suggest-value", text: item.detail });
 }
 
 /**
- * Autocomplete in a form field (the Define window's formula, the Add value window's path),
+ * Autocomplete in a form field (the Add value window's path),
  * using the same suggestions as the editor. `context()` returns { res, scope }.
  */
 class FormulaInputSuggest extends AbstractInputSuggest {
@@ -440,7 +432,7 @@ class FormulaInputSuggest extends AbstractInputSuggest {
 /**
  * Autocomplete inside {{ formulas }}: for the name or path being typed at the cursor, suggest
  * defines in effect here, the data's names and fields, built-in functions and Math. For a
- * name that doesn't exist yet, offer to add it to the data or define it here.
+ * name that doesn't exist yet, offer to add it to the data.
  */
 class ValueSuggest extends EditorSuggest {
   constructor(plugin) {
@@ -481,8 +473,8 @@ class ValueSuggest extends EditorSuggest {
       editor.setCursor({ line: start.line, ch: start.ch + text.length });
     } else {
       // Open after the key or click that picked this is done with.
-      const opts = { editor, file, from: start, to: end, query: item.query, name: item.query, closing };
-      window.setTimeout(() => (item.kind === "add" ? new AddValueModal(this.plugin, opts) : new DefineModal(this.plugin, opts)).open(), 0);
+      const opts = { editor, file, from: start, to: end, query: item.query, closing };
+      window.setTimeout(() => new AddValueModal(this.plugin, opts).open(), 0);
     }
   }
 }
@@ -525,7 +517,7 @@ class AddValueModal extends Modal {
           path = v.trim();
           this.validate(path, value);
         });
-        new FormulaInputSuggest(this.app, t.inputEl, () => ({ res: this.res, scope: this.res.base }), { functions: false });
+        this.pathSuggest = new FormulaInputSuggest(this.app, t.inputEl, () => ({ res: this.res, scope: this.res.base }), { functions: false });
       });
     new Setting(contentEl).setName("Value").setDesc("A number, true/false, text, or JSON like [1, 2].")
       .addText((t) => {
@@ -543,7 +535,8 @@ class AddValueModal extends Modal {
         b.setButtonText("Add").setCta().onClick(() => void this.submit(path, value));
       });
     contentEl.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.isComposing) {
+      // Enter picks a suggestion while the list is open; otherwise it submits.
+      if (e.key === "Enter" && !e.isComposing && !activeDocument.querySelector(".suggestion-container")) {
         e.preventDefault();
         void this.submit(path, value);
       }
@@ -589,103 +582,8 @@ class AddValueModal extends Modal {
   }
 
   onClose() {
-    this.contentEl.empty();
-  }
-}
-
-/** Form: a name and its formula. Adds `name = formula` to the define block above (or a new one). */
-class DefineModal extends Modal {
-  constructor(plugin, opts) {
-    super(plugin.app);
-    this.plugin = plugin;
-    this.opts = opts;
-  }
-
-  onOpen() {
-    void this.build();
-  }
-
-  async build() {
-    const { contentEl } = this;
-    const res = await this.plugin.getData(this.opts.file.path);
-    if (!res) {
-      this.close();
-      return;
-    }
-    this.res = res;
-    this.scope = res.scopeAt(this.opts.from.line);
-    this.setTitle("Define");
-    let name = this.opts.name;
-    let formula = "";
-    new Setting(contentEl).setName("Name").setDesc("Used in formulas from here down.")
-      .addText((t) => {
-        this.nameInput = t;
-        t.setValue(name).onChange((v) => {
-          name = v.trim();
-          this.validate(name, formula);
-        });
-      });
-    new Setting(contentEl).setName("Formula").setDesc("A data path or a calculation, for example pricing.base_price * 1.2.")
-      .addText((t) => {
-        this.formulaInput = t;
-        t.setPlaceholder("pricing.base_price * 1.2").onChange((v) => {
-          formula = v.trim();
-          this.validate(name, formula);
-        });
-        new FormulaInputSuggest(this.app, t.inputEl, () => ({ res: this.res, scope: this.scope }), {});
-      });
-    this.status = contentEl.createDiv({ cls: "datavars-create-status" });
-    new Setting(contentEl)
-      .addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()))
-      .addButton((b) => {
-        this.createBtn = b;
-        b.setButtonText("Define").setCta().onClick(() => this.submit(name, formula));
-      });
-    contentEl.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.isComposing) {
-        e.preventDefault();
-        this.submit(name, formula);
-      }
-    });
-    this.validate(name, formula);
-    (name ? this.formulaInput : this.nameInput).inputEl.focus();
-  }
-
-  validate(name, formula) {
-    let error = null;
-    let info = "";
-    if (!IDENT_RE.test(name)) error = "Name must be one word: letters, digits, _ (not starting with a digit).";
-    else if (Object.prototype.hasOwnProperty.call(HELPERS, name)) error = "'" + name + "' is a built-in function; pick another name.";
-    else if (!formula) error = "Enter a formula.";
-    else {
-      const out = evalExpr(formula, this.scope);
-      if (out.error) error = out.error;
-      else info = name + " = " + out.value;
-    }
-    if (this.status) {
-      this.status.setText(error || info);
-      this.status.toggleClass("datavars-var-error", !!error);
-    }
-    if (this.createBtn) this.createBtn.setDisabled(!!error);
-    return error;
-  }
-
-  submit(name, formula) {
-    if (this.validate(name, formula)) return;
-    const { editor, from, to, closing } = this.opts;
-    // Put the name at the cursor first, then add the define above it.
-    const text = name + (closing ? "}}" : "");
-    editor.replaceRange(text, from, to);
-    const cursor = { line: from.line, ch: from.ch + text.length };
-    const ins = planDefineInsert(editor.getValue().split("\n"), from.line, name + " = " + formula);
-    editor.replaceRange(ins.text, { line: ins.line, ch: 0 });
-    const added = (ins.text.match(/\n/g) || []).length;
-    editor.setCursor({ line: cursor.line + (ins.line <= cursor.line ? added : 0), ch: cursor.ch });
-    new Notice("Defined " + name);
-    this.close();
-  }
-
-  onClose() {
+    // A suggestion list left open would keep capturing keys after the window is gone.
+    if (this.pathSuggest) this.pathSuggest.close();
     this.contentEl.empty();
   }
 }
@@ -807,12 +705,8 @@ export default class DataVarsPlugin extends Plugin {
     });
 
     // ```define: hidden (default) or a short list of names and values. Errors always show.
-    this.registerMarkdownCodeBlockProcessor("define", (source, el, ctx) => {
-      if (BASIC_DEFINES) {
-        el.createDiv({ cls: "datavars-define-basic", text: source });
-        return;
-      }
-      return this.liveBlock(el, ctx, (child, res) => {
+    this.registerMarkdownCodeBlockProcessor("define", (source, el, ctx) =>
+      this.liveBlock(el, ctx, (child, res) => {
         el.removeClass("datavars-hidden");
         if (!res) return;
         const info = ctx.getSectionInfo(el);
@@ -870,8 +764,7 @@ export default class DataVarsPlugin extends Plugin {
           e.stopPropagation();
           void this.setShowDefines(false);
         });
-      });
-    });
+      }));
 
     // ```each: repeat markdown for every item of a list.
     this.registerMarkdownCodeBlockProcessor("each", (source, el, ctx) =>

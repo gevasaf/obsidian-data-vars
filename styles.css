@@ -154,19 +154,14 @@
 .datavars-define-collapsed {
   height: 0;
   margin: 3px 0;
-  padding-bottom: 4px;
+  padding-bottom: 6px;
   border-top: 1px dashed var(--background-modifier-border);
   cursor: var(--cursor-link);
 }
 .datavars-define-collapsed:hover {
   border-top-color: var(--interactive-accent);
 }
-.datavars-define-basic {
-  white-space: pre-wrap;
-  font-family: var(--font-monospace);
-  font-size: var(--font-smaller);
-  color: var(--text-muted);
-}
+
 
 .datavars-define {
   display: flex;
