@@ -971,7 +971,7 @@ export default class DataVarsPlugin extends Plugin {
     }
     for (const node of nodes) {
       const text = node.data;
-      const frag = activeDocument.createDocumentFragment();
+      const frag = createFragment();
       let last = 0;
       VAR_RE.lastIndex = 0;
       let m: RegExpExecArray | null;
