@@ -207,7 +207,14 @@ jobs:
 
 ## Installing
 
-**Manually:** download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/gevasaf/obsidian-data-vars/releases/latest) into `<your vault>/.obsidian/plugins/data-vars/`, then enable **Data Vars** in **Settings → Community plugins**.
+**With BRAT** (recommended until Data Vars is in the community plugin list; BRAT also keeps it up to date):
+
+1. In Obsidian, open **Settings → Community plugins → Browse**, search for **BRAT**, then install and enable it.
+2. Open the command palette (Ctrl+P, or Cmd+P on Mac) and run **BRAT: Add a beta plugin for testing**.
+3. Enter `gevasaf/obsidian-data-vars` and pick the latest version.
+4. Enable **Data Vars** in **Settings → Community plugins**.
+
+**Manually:** download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/gevasaf/obsidian-data-vars/releases/latest) into a `data-vars` folder inside your vault's plugins folder (`.obsidian/plugins/data-vars/` by default), then enable **Data Vars** in **Settings → Community plugins**.
 
 ## Settings
 
