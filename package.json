@@ -1,6 +1,6 @@
 {
   "name": "obsidian-data-vars",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Live values from a JSON data file in your notes: variables, formulas, tables, editing, and a doc checker.",
   "main": "main.js",
   "bin": {
