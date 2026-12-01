@@ -1,23 +1,20 @@
 import { defineConfig, globalIgnores } from "eslint/config";
-import tseslint from "typescript-eslint";
 import obsidianmd from "eslint-plugin-obsidianmd";
 import globals from "globals";
 
 export default defineConfig([
-  globalIgnores(["node_modules", "main.js", "esbuild.config.mjs", "eslint.config.mjs"]),
+  // Build output (main.js, bin/) and tool configs aren't plugin source.
+  globalIgnores(["node_modules", "main.js", "bin", "esbuild.config.mjs", "eslint.config.mjs"]),
   ...obsidianmd.configs.recommended,
   {
-    files: ["src/**/*.js"],
-    extends: [tseslint.configs.recommendedTypeChecked],
-    languageOptions: { parserOptions: { projectService: true } },
-    rules: {
-      ...obsidianmd.ruleConfigs.recommendedTypeChecked,
-      "@typescript-eslint/no-misused-promises": "off",
+    languageOptions: {
+      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
     },
   },
   {
-    files: ["bin/**/*.js", "tests/**/*.js"],
+    // The command-line checker and the tests run in Node, outside Obsidian.
+    files: ["scripts/**/*.ts", "tests/**/*.ts"],
     languageOptions: { globals: { ...globals.node } },
-    rules: { "obsidianmd/no-nodejs-modules": "off" },
+    rules: { "obsidianmd/no-nodejs-modules": "off", "obsidianmd/hardcoded-config-path": "off" },
   },
 ]);

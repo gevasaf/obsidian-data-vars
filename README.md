@@ -207,6 +207,8 @@ jobs:
 
 ## Installing
 
+Data Vars needs Obsidian 1.13 or later.
+
 **With BRAT** (recommended until Data Vars is in the community plugin list; BRAT also keeps it up to date):
 
 1. In Obsidian, open **Settings → Community plugins → Browse**, search for **BRAT**, then install and enable it.
@@ -218,19 +220,24 @@ jobs:
 
 ## Settings
 
+Both settings also show up in Obsidian's settings search.
+
 - **Default data file:** the JSON file for notes that don't name one with `data:` in their frontmatter.
 - **Show define blocks:** show define blocks as one line of names and values (off by default). Also switched by clicking a hidden block's dashed line, or Ctrl+clicking a shown one.
 
 ## Development
 
+Data Vars is written in TypeScript.
+
 ```sh
 npm install
-npm run build   # bundles src/ into main.js
-npm test        # core, formulas and the command-line checker
-npm run lint    # Obsidian's plugin review rules
+npm run build       # bundles src/ into main.js, and scripts/ into bin/data-vars-check.js
+npm run typecheck   # TypeScript
+npm test            # core, formulas and the command-line checker
+npm run lint        # Obsidian's plugin review rules
 ```
 
-`src/formula.js` parses and evaluates formulas, `src/core.js` reads notes (shared with the checker in `bin/`), and `src/main.js` is the Obsidian plugin.
+`src/formula.ts` parses and evaluates formulas, `src/core.ts` reads notes (shared with the command-line checker in `scripts/`), and `src/main.ts` is the Obsidian plugin. Releases are built and signed by GitHub Actions (**Actions → Release → Run workflow**).
 
 ## License
 

@@ -146,9 +146,9 @@
 }
 
 /* define blocks */
-/* Hidden: gone in Reading view; in the editor a thin dashed line (never display: none there,
-   the editor needs to measure every block). */
-.markdown-preview-view .el-pre:has(> .datavars-hidden) {
+/* Hidden: Reading view hides the block's whole section (marked by the plugin); in the editor
+   it's a thin dashed line (never display: none there, the editor needs to measure every block). */
+.markdown-preview-view .datavars-hidden-section {
   display: none;
 }
 .datavars-define-collapsed {

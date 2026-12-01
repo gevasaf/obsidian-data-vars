@@ -1,6 +1,6 @@
 {
   "name": "obsidian-data-vars",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Live values from a JSON data file in your notes: variables, formulas, tables, editing, and a doc checker.",
   "main": "main.js",
   "bin": {
@@ -8,7 +8,8 @@
   },
   "scripts": {
     "build": "node esbuild.config.mjs",
-    "test": "node --test tests/*.test.js",
+    "typecheck": "tsc",
+    "test": "npm run build && node --test tests/*.test.ts",
     "lint": "eslint .",
     "check-docs": "node bin/data-vars-check.js"
   },
@@ -26,15 +27,16 @@
     "jsep": "^1.4.0"
   },
   "devDependencies": {
+    "@codemirror/language": "^6.10.0",
+    "@codemirror/state": "^6.5.0",
+    "@codemirror/view": "^6.36.0",
+    "@types/node": "^22.20.7",
     "esbuild": "^0.25.0",
     "eslint": "^9.30.0",
     "eslint-plugin-obsidianmd": "^0.6.0",
-    "obsidian": "^1.8.7",
+    "obsidian": "^1.14.4",
     "typescript": "^5.8.0",
-    "typescript-eslint": "^8.70.1",
-    "@codemirror/language": "^6.10.0",
-    "@codemirror/state": "^6.5.0",
-    "@codemirror/view": "^6.36.0"
+    "typescript-eslint": "^8.70.1"
   },
   "type": "module"
 }

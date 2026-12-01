@@ -1,8 +1,8 @@
 {
   "id": "data-vars",
   "name": "Data Vars",
-  "version": "1.0.0",
-  "minAppVersion": "1.5.7",
+  "version": "1.0.1",
+  "minAppVersion": "1.13.0",
   "description": "Show live values and formulas from a JSON data file in your notes, edit them in place, and check notes for broken references.",
   "author": "Asaf Geva",
   "authorUrl": "https://github.com/gevasaf",
